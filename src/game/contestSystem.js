@@ -3,6 +3,8 @@ import { TEAM } from "./constants.js";
 
 const GRAB_RADIUS = 4.2;
 const STEAL_RADIUS = 4.7;
+const DUEL_CLOSE_PICKUP = 2.5;
+export const MAX_GRAB_SPEED = 13.0;
 const CONTEST_RADIUS = 5.4;
 const CONTEST_MIN_SECONDS = 0.55;
 const CONTEST_MAX_SECONDS = 1.55;
@@ -117,9 +119,10 @@ export function createContestSystem({
   }
 
   function contestPowerForTeam(team, candidates) {
-    return candidates
-      .filter((rider) => rider.team === team)
-      .reduce((total, rider) => total + contestPowerForRider(rider), 0);
+    const teamRiders = candidates.filter((rider) => rider.team === team);
+    const basePower = teamRiders.reduce((total, rider) => total + contestPowerForRider(rider), 0);
+    const synergyMultiplier = teamRiders.length >= 3 ? 1.2 : teamRiders.length >= 2 ? 1.1 : 1.0;
+    return basePower * synergyMultiplier;
   }
 
   function contestLeader(candidates) {
@@ -207,9 +210,11 @@ export function createContestSystem({
   }
 
   function startContest(rider, active) {
+    const speed = Math.hypot(rider.vx, rider.vz);
+    const sprintBonus = clamp((speed - 8) / 16, 0, 0.22);
     kokpar.contest.active = true;
     kokpar.contest.mode = "loose";
-    kokpar.contest.progress = rider.team === TEAM.blue ? 0.12 : -0.12;
+    kokpar.contest.progress = rider.team === TEAM.blue ? 0.12 + sprintBonus : -(0.12 + sprintBonus);
     kokpar.contest.time = 0;
     kokpar.contest.leader = rider;
     kokpar.contest.holder = null;
@@ -284,19 +289,27 @@ export function createContestSystem({
         Math.sign(kokpar.contest.progress) === challengerSign && Math.abs(kokpar.contest.progress) >= 0.42;
 
       if (challengerWinning && kokpar.contest.time >= MOUNTED_CONTEST_MIN_SECONDS) {
+        if (challenger.human) match.playerContestsWon = (match.playerContestsWon ?? 0) + 1;
+        else if (holder.human) match.playerContestsLost = (match.playerContestsLost ?? 0) + 1;
         takeKokpar(challenger, { contested: true, stolen: true, mounted: true });
         return;
       }
 
       if (holderWinning && kokpar.contest.time >= MOUNTED_CONTEST_MIN_SECONDS) {
+        if (holder.human) match.playerContestsWon = (match.playerContestsWon ?? 0) + 1;
+        else if (challenger.human) match.playerContestsLost = (match.playerContestsLost ?? 0) + 1;
         holderKeepsMountedContest(holder, challenger);
         return;
       }
 
       if (timedOut) {
         if (challengerLeads) {
+          if (challenger.human) match.playerContestsWon = (match.playerContestsWon ?? 0) + 1;
+          else if (holder.human) match.playerContestsLost = (match.playerContestsLost ?? 0) + 1;
           takeKokpar(challenger, { contested: true, stolen: true, mounted: true });
         } else {
+          if (holder.human) match.playerContestsWon = (match.playerContestsWon ?? 0) + 1;
+          else if (challenger.human) match.playerContestsLost = (match.playerContestsLost ?? 0) + 1;
           holderKeepsMountedContest(holder, challenger);
         }
       }
@@ -308,7 +321,13 @@ export function createContestSystem({
     const timedOut = kokpar.contest.time >= CONTEST_MAX_SECONDS;
 
     if ((oneTeamLeft && kokpar.contest.time >= 0.75) || decisive || timedOut) {
-      takeKokpar(kokpar.contest.leader ?? candidates[0], { contested: true });
+      const winner = kokpar.contest.leader ?? candidates[0];
+      const playerInContest = candidates.some((r) => r.human);
+      if (playerInContest) {
+        if (winner.human) match.playerContestsWon = (match.playerContestsWon ?? 0) + 1;
+        else match.playerContestsLost = (match.playerContestsLost ?? 0) + 1;
+      }
+      takeKokpar(winner, { contested: true });
     }
   }
 
@@ -319,10 +338,23 @@ export function createContestSystem({
     if (kokpar.contest.active && !kokpar.holder) return;
 
     if (!kokpar.holder && kokpar.looseCooldown <= 0 && distance2D(rider, kokpar) < GRAB_RADIUS) {
+      if (rider.human) {
+        const speed = Math.hypot(rider.vx, rider.vz);
+        if (speed > MAX_GRAB_SPEED) return;
+      }
       const nearby = contestCandidates();
       const opponentNearby = nearby.some((candidate) => candidate.team !== rider.team);
 
-      if (opponentNearby) {
+      if (match.duelMode && opponentNearby) {
+        const opponent = riders.find((r) => r.team !== rider.team && match.duelRiders.has(r));
+        const riderDist = distance2D(rider, kokpar);
+        const opponentDist = opponent ? distance2D(opponent, kokpar) : 999;
+        if (riderDist < DUEL_CLOSE_PICKUP && opponentDist > GRAB_RADIUS) {
+          takeKokpar(rider, { active, wonCenterDuel: true });
+        } else {
+          startContest(rider, active);
+        }
+      } else if (opponentNearby) {
         startContest(rider, active);
       } else {
         takeKokpar(rider, { active });
