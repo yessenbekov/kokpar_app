@@ -1191,7 +1191,7 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
                     style={{ "--diff-color": diff.color }}
                     onClick={() => {
                       setShowContest(false);
-                      onStart({ teamSize: 1, modeId: "kokpar", difficulty: diff.key, contestMode: true });
+                      onStart({ teamSize: 1, modeId: "kokpar", difficulty: diff.key, contestMode: true, goalType: "kazan" });
                     }}
                   >
                     <span className="ct-diff-label" style={{ color: diff.color }}>{t(diff.label, diff.labelKz, diff.label)}</span>

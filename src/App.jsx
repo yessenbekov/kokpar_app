@@ -348,9 +348,11 @@ export default function App() {
   function handleMatchFinished(event, settingsSnapshot) {
     const { horseId, teamSide } = settingsSnapshot;
     if (teamSide === "spectator") return;
+    const scoreBlue = event.score?.blue ?? 0;
+    const scoreRed = event.score?.red ?? 0;
     const playerWon =
-      (teamSide === "blue" && event.score.blue > event.score.red) ||
-      (teamSide === "red" && event.score.red > event.score.blue);
+      (teamSide === "blue" && scoreBlue > scoreRed) ||
+      (teamSide === "red" && scoreRed > scoreBlue);
     track("match_finished", { won: playerWon, mode: settingsSnapshot.modeId ?? "kokpar" });
     cgGameplayStop();
     cgAdAfterMatch();
@@ -362,91 +364,102 @@ export default function App() {
     const COINS_WIN = 15;
     const DAILY_BONUS = 50;
 
-    const currentProfile = playerProfileStore.read();
-    const today = new Date().toISOString().slice(0, 10);
-    const isDailyBonus = currentProfile.lastDailyBonus !== today;
-    const dailyBonusCoins = isDailyBonus ? DAILY_BONUS : 0;
-
-    const xpGain = XP_PARTICIPATION + (playerWon ? XP_WIN : 0);
-    const coinsGain = COINS_PARTICIPATION + (playerWon ? COINS_WIN : 0) + dailyBonusCoins;
     let reward = null;
 
-    matchHistoryStore.push({
-      id: String(Date.now()),
-      horseName: currentProfile.ownedHorses.find((h) => h.id === horseId)?.name ?? "",
-      horseId,
-      modeId: settingsSnapshot.modeId ?? "classic",
-      goalType: settingsSnapshot.goalType ?? "kazan",
-      teamSize: settingsSnapshot.teamSize ?? 3,
-      teamSide,
-      scoreBlue: event.score.blue,
-      scoreRed: event.score.red,
-      won: playerWon,
-      xpGain,
-      isOnline: Boolean(settingsSnapshot.onlineMatchId),
-      playedAt: new Date().toISOString()
-    });
+    try {
+      const currentProfile = playerProfileStore.read();
+      const today = new Date().toISOString().slice(0, 10);
+      const isDailyBonus = currentProfile.lastDailyBonus !== today;
+      const dailyBonusCoins = isDailyBonus ? DAILY_BONUS : 0;
 
-    const updatedHorses = currentProfile.ownedHorses.map((horse) => {
-      if (horse.id !== horseId) return horse;
+      const xpGain = XP_PARTICIPATION + (playerWon ? XP_WIN : 0);
+      const coinsGain = COINS_PARTICIPATION + (playerWon ? COINS_WIN : 0) + dailyBonusCoins;
 
-      const newXp = (horse.xp ?? 0) + xpGain;
-      const levelsGained = Math.floor(newXp / XP_PER_LEVEL);
-
-      reward = {
-        xpGain,
-        coinsGain,
-        dailyBonusCoins,
-        leveledUp: levelsGained > 0,
-        newLevel: horse.level + levelsGained,
-        horseName: horse.name,
+      matchHistoryStore.push({
+        id: String(Date.now()),
+        horseName: currentProfile.ownedHorses.find((h) => h.id === horseId)?.name ?? "",
+        horseId,
+        modeId: settingsSnapshot.modeId ?? "classic",
+        goalType: settingsSnapshot.goalType ?? "kazan",
+        teamSize: settingsSnapshot.teamSize ?? 3,
+        teamSide,
+        scoreBlue,
+        scoreRed,
         won: playerWon,
-        scoreBlue: event.score.blue,
-        scoreRed: event.score.red,
-        playerGoals: event.playerGoals ?? 0,
-        playerSteals: event.playerSteals ?? 0,
-        playerContestsWon: event.playerContestsWon ?? 0,
-        teamSide
-      };
+        xpGain,
+        isOnline: Boolean(settingsSnapshot.onlineMatchId),
+        playedAt: new Date().toISOString()
+      });
 
-      return {
-        ...horse,
-        xp: newXp % XP_PER_LEVEL,
-        level: horse.level + levelsGained,
-        bond: Math.min(100, (horse.bond ?? 0) + 1),
-        record: {
-          matches: (horse.record?.matches ?? 0) + 1,
-          wins: (horse.record?.wins ?? 0) + (playerWon ? 1 : 0),
-          goals: (horse.record?.goals ?? 0) + (event.playerGoals ?? 0),
-          steals: (horse.record?.steals ?? 0) + (event.playerSteals ?? 0)
-        }
-      };
-    });
+      const updatedHorses = currentProfile.ownedHorses.map((horse) => {
+        if (horse.id !== horseId) return horse;
 
-    const totalMatches = updatedHorses.reduce((sum, h) => sum + (h.record?.matches ?? 0), 0);
-    const playerLevel = Math.floor(totalMatches / 5) + 1;
-    const nextProfile = saveProfile({
-      ...currentProfile,
-      ownedHorses: updatedHorses,
-      coins: (currentProfile.coins ?? 0) + coinsGain,
-      level: playerLevel,
-      lastDailyBonus: isDailyBonus ? today : currentProfile.lastDailyBonus,
-    });
-    setProfile(nextProfile);
-    if (reward) {
-      setMatchReward(reward);
+        const newXp = (horse.xp ?? 0) + xpGain;
+        const levelsGained = Math.floor(newXp / XP_PER_LEVEL);
+
+        reward = {
+          xpGain,
+          coinsGain,
+          dailyBonusCoins,
+          leveledUp: levelsGained > 0,
+          newLevel: horse.level + levelsGained,
+          horseName: horse.name,
+          won: playerWon,
+          scoreBlue,
+          scoreRed,
+          playerGoals: event.playerGoals ?? 0,
+          playerSteals: event.playerSteals ?? 0,
+          playerContestsWon: event.playerContestsWon ?? 0,
+          teamSide
+        };
+
+        return {
+          ...horse,
+          xp: newXp % XP_PER_LEVEL,
+          level: horse.level + levelsGained,
+          bond: Math.min(100, (horse.bond ?? 0) + 1),
+          record: {
+            matches: (horse.record?.matches ?? 0) + 1,
+            wins: (horse.record?.wins ?? 0) + (playerWon ? 1 : 0),
+            goals: (horse.record?.goals ?? 0) + (event.playerGoals ?? 0),
+            steals: (horse.record?.steals ?? 0) + (event.playerSteals ?? 0)
+          }
+        };
+      });
+
+      const totalMatches = updatedHorses.reduce((sum, h) => sum + (h.record?.matches ?? 0), 0);
+      const playerLevel = Math.floor(totalMatches / 5) + 1;
+      const nextProfile = saveProfile({
+        ...currentProfile,
+        ownedHorses: updatedHorses,
+        coins: (currentProfile.coins ?? 0) + coinsGain,
+        level: playerLevel,
+        lastDailyBonus: isDailyBonus ? today : currentProfile.lastDailyBonus,
+      });
+      setProfile(nextProfile);
+
+      if (!reward) {
+        reward = { won: playerWon, scoreBlue, scoreRed, xpGain: 0, coinsGain: 0, dailyBonusCoins: 0, leveledUp: false, newLevel: 1, horseName: "", playerGoals: 0, playerSteals: 0, playerContestsWon: 0, teamSide };
+      }
+
+      if (settingsSnapshot.contestMode && playerWon && authState.status === "signed-in") {
+        saveContestWin({
+          riderName: currentProfile.riderName,
+          difficulty: settingsSnapshot.difficulty ?? "normal",
+        }).catch((error) => {
+          console.warn("contest win save failed", error);
+        });
+      }
+
       applyMatchReward(horseId, reward.xpGain, playerWon).catch((error) => {
         console.warn("server reward sync failed", error);
       });
+    } catch (error) {
+      console.warn("handleMatchFinished error:", error);
+      reward = { won: playerWon, scoreBlue, scoreRed, xpGain: 0, coinsGain: 0, dailyBonusCoins: 0, leveledUp: false, newLevel: 1, horseName: "", playerGoals: 0, playerSteals: 0, playerContestsWon: 0, teamSide };
     }
-    if (settingsSnapshot.contestMode && playerWon && authState.status === "signed-in") {
-      saveContestWin({
-        riderName: currentProfile.riderName,
-        difficulty: settingsSnapshot.difficulty ?? "normal",
-      }).catch((error) => {
-        console.warn("contest win save failed", error);
-      });
-    }
+
+    setMatchReward(reward);
   }
 
   function renameHorse(horseId, name) {

@@ -4,7 +4,7 @@ import { TEAM } from "./constants.js";
 const GRAB_RADIUS = 4.2;
 const STEAL_RADIUS = 4.7;
 const DUEL_CLOSE_PICKUP = 2.5;
-export const MAX_GRAB_SPEED = 13.0;
+export const MAX_GRAB_SPEED = 17.0;
 const CONTEST_RADIUS = 5.4;
 const CONTEST_MIN_SECONDS = 0.55;
 const CONTEST_MAX_SECONDS = 1.55;
