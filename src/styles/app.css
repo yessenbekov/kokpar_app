@@ -17445,3 +17445,283 @@ body,
   cursor: pointer;
   letter-spacing: .08em;
 }
+
+/* ── Home screen contest banner ── */
+.home-contest-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 16px;
+  background: linear-gradient(135deg, rgba(255,215,0,.12) 0%, rgba(180,100,255,.10) 100%);
+  border: 1px solid rgba(255,215,0,.35);
+  border-radius: 14px;
+  cursor: pointer;
+  text-align: left;
+}
+.home-contest-icon {
+  font-size: 22px;
+  flex-shrink: 0;
+}
+.home-contest-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.home-contest-copy strong {
+  font: 800 13px/1 Manrope, sans-serif;
+  color: #f4d030;
+  letter-spacing: .06em;
+}
+.home-contest-copy span {
+  font: 500 11px/1.3 Manrope, sans-serif;
+  color: rgba(255,255,255,.65);
+}
+.home-contest-arrow {
+  font-size: 20px;
+  color: rgba(255,215,0,.7);
+  flex-shrink: 0;
+}
+
+/* ── Contest difficulty picker overlay ── */
+.ct-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.72);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 400;
+  padding: 0 0 env(safe-area-inset-bottom);
+}
+.ct-sheet {
+  width: 100%;
+  max-width: 480px;
+  background: #1a0f04;
+  border-radius: 20px 20px 0 0;
+  border-top: 1px solid rgba(255,215,0,.3);
+  padding: 20px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ct-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ct-title {
+  font: 800 17px/1 Manrope, sans-serif;
+  color: #f4d030;
+  letter-spacing: .04em;
+}
+.ct-close {
+  background: transparent;
+  border: none;
+  color: rgba(255,255,255,.5);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+.ct-desc {
+  font: 500 13px/1.4 Manrope, sans-serif;
+  color: rgba(255,255,255,.6);
+  margin: 0;
+}
+.ct-auth-warn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  background: rgba(255,255,255,.06);
+  border-radius: 12px;
+  font: 600 13px/1.4 Manrope, sans-serif;
+  color: rgba(255,255,255,.75);
+  text-align: center;
+}
+.ct-login-btn {
+  background: rgba(244,208,48,.18);
+  border: 1px solid rgba(244,208,48,.5);
+  border-radius: 10px;
+  color: #f4d030;
+  font: 700 13px/1 Manrope, sans-serif;
+  padding: 10px 20px;
+  cursor: pointer;
+}
+.ct-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ct-diff-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: rgba(255,255,255,.05);
+  border: 1px solid rgba(255,255,255,.12);
+  border-left: 3px solid var(--diff-color, #f4c842);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background .15s;
+}
+.ct-diff-btn:active { background: rgba(255,255,255,.1); }
+.ct-diff-label {
+  font: 800 15px/1 Manrope, sans-serif;
+  letter-spacing: .04em;
+  flex-shrink: 0;
+  min-width: 100px;
+  text-align: left;
+}
+.ct-diff-pts {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.ct-diff-pts-num {
+  font: 800 18px/1 Manrope, sans-serif;
+  color: #fff;
+}
+.ct-diff-pts-text {
+  font: 500 11px/1 Manrope, sans-serif;
+  color: rgba(255,255,255,.5);
+}
+.ct-diff-arrow {
+  font-size: 18px;
+  color: rgba(255,255,255,.35);
+}
+.ct-lb-btn {
+  background: transparent;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 10px;
+  color: rgba(255,255,255,.65);
+  font: 600 13px/1 Manrope, sans-serif;
+  padding: 11px;
+  cursor: pointer;
+  letter-spacing: .02em;
+}
+
+/* ИМБА button in wizard difficulty segment */
+.wizard-diff-seg-btn.imba {
+  background: linear-gradient(135deg, #6a0dad 0%, #c44bde 100%);
+  color: #fff;
+  border-color: #c44bde;
+}
+.wizard-diff-seg-btn.imba.active {
+  box-shadow: 0 0 0 2px #c44bde;
+}
+
+/* ── Leaderboard overlay ── */
+.lb-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.78);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 410;
+  padding: 0 0 env(safe-area-inset-bottom);
+}
+.lb-sheet {
+  width: 100%;
+  max-width: 480px;
+  background: #1a0f04;
+  border-radius: 20px 20px 0 0;
+  border-top: 1px solid rgba(255,215,0,.3);
+  display: flex;
+  flex-direction: column;
+  max-height: 80vh;
+  overflow: hidden;
+}
+.lb-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 20px 12px;
+  border-bottom: 1px solid rgba(255,255,255,.08);
+  flex-shrink: 0;
+}
+.lb-title {
+  font: 800 16px/1 Manrope, sans-serif;
+  color: #f4d030;
+  flex: 1;
+}
+.lb-season {
+  font: 600 11px/1 Manrope, sans-serif;
+  color: rgba(255,255,255,.4);
+  letter-spacing: .06em;
+}
+.lb-close {
+  background: transparent;
+  border: none;
+  color: rgba(255,255,255,.5);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+.lb-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+.lb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 20px;
+  border-bottom: 1px solid rgba(255,255,255,.04);
+}
+.lb-row-top { background: rgba(255,215,0,.04); }
+.lb-row-me  { background: rgba(80,160,255,.1); border-left: 3px solid #4a9eff; }
+.lb-rank {
+  font-size: 20px;
+  min-width: 32px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.lb-rank-num {
+  font: 700 13px/1 Manrope, sans-serif;
+  color: rgba(255,255,255,.4);
+}
+.lb-name {
+  flex: 1;
+  font: 600 14px/1 Manrope, sans-serif;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lb-you {
+  font-weight: 400;
+  font-size: 11px;
+  color: rgba(255,255,255,.5);
+}
+.lb-wins {
+  font: 600 12px/1 Manrope, sans-serif;
+  color: rgba(255,255,255,.45);
+  min-width: 44px;
+  text-align: right;
+}
+.lb-pts {
+  font: 800 15px/1 Manrope, sans-serif;
+  color: #f4d030;
+  min-width: 52px;
+  text-align: right;
+}
+.lb-loading, .lb-empty, .lb-error {
+  padding: 32px 20px;
+  text-align: center;
+  font: 500 13px/1.4 Manrope, sans-serif;
+  color: rgba(255,255,255,.45);
+}
+.lb-footer {
+  padding: 12px 20px 20px;
+  font: 500 11px/1.4 Manrope, sans-serif;
+  color: rgba(255,255,255,.35);
+  text-align: center;
+  border-top: 1px solid rgba(255,255,255,.07);
+  flex-shrink: 0;
+}

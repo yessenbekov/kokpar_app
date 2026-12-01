@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { saveContestWin } from "./app/contestStore.js";
 import { track } from "./app/analytics.js";
 import { yandexAdAfterMatch } from "./app/yandex.js";
 import { gdAdAfterMatch } from "./app/gamedistribution.js";
@@ -400,6 +401,14 @@ export default function App() {
       setMatchReward(reward);
       applyMatchReward(horseId, reward.xpGain, playerWon).catch((error) => {
         console.warn("server reward sync failed", error);
+      });
+    }
+    if (settingsSnapshot.contestMode && playerWon && authState.status === "signed-in") {
+      saveContestWin({
+        riderName: currentProfile.riderName,
+        difficulty: settingsSnapshot.difficulty ?? "normal",
+      }).catch((error) => {
+        console.warn("contest win save failed", error);
       });
     }
   }
