@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { saveContestWin } from "./app/contestStore.js";
 import { track } from "./app/analytics.js";
-import { yandexAdAfterMatch } from "./app/yandex.js";
-import { gdAdAfterMatch } from "./app/gamedistribution.js";
 import { cgAdAfterMatch, cgLoadingStop, cgGameplayStart, cgGameplayStop } from "./app/crazygames.js";
 import { gameModeById } from "./app/gameModes.js";
 import { makeInitialHud, readUrlSettings, shouldAutoStart } from "./app/matchConfig.js";
@@ -355,8 +353,6 @@ export default function App() {
       (teamSide === "red" && event.score.red > event.score.blue);
     track("match_finished", { won: playerWon, mode: settingsSnapshot.modeId ?? "kokpar" });
     cgGameplayStop();
-    yandexAdAfterMatch();
-    gdAdAfterMatch();
     cgAdAfterMatch();
 
     const XP_PARTICIPATION = 15;
