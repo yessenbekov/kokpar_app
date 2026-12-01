@@ -2352,6 +2352,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
               match.finishEventSent = true;
               emitMatchEvent("match_finished", {
                 winner,
+                score: { blue: match.blue, red: match.red },
                 playerGoals: match.playerGoals,
                 playerSteals: match.playerSteals,
                 playerContestsWon: match.playerContestsWon,
