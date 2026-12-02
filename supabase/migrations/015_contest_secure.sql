@@ -23,7 +23,7 @@ alter table contest_entries
       (difficulty = 'easy'   and points = 1) or
       (difficulty = 'normal' and points = 2) or
       (difficulty = 'hard'   and points = 3) or
-      (difficulty = 'imba'   and points = 5)
+      (difficulty = 'imba'   and points = 10)
     ) not valid;
 
 alter table contest_entries
@@ -70,7 +70,7 @@ begin
     when 'easy'   then 1
     when 'normal' then 2
     when 'hard'   then 3
-    when 'imba'   then 5
+    when 'imba'   then 10
     else null
   end;
   if v_points is null then

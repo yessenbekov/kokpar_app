@@ -6,7 +6,7 @@ export const CONTEST_DIFFICULTIES = [
   { key: "easy",   label: "Легко",     labelKz: "Жеңіл",  labelEn: "Easy",   labelKy: "Жеңил",  points: 1 },
   { key: "normal", label: "Нормально", labelKz: "Орташа", labelEn: "Normal", labelKy: "Орточо", points: 2 },
   { key: "hard",   label: "Жёстко",    labelKz: "Қиын",   labelEn: "Hard",   labelKy: "Кыйын",  points: 3 },
-  { key: "imba",   label: "ИМБА",      labelKz: "ИМБА",   labelEn: "IMBA",   labelKy: "ИМБА",   points: 5 },
+  { key: "imba",   label: "ИМБА",      labelKz: "ИМБА",   labelEn: "IMBA",   labelKy: "ИМБА",   points: 10 },
 ];
 
 export const CONTEST_DAILY_LIMIT = 10;
@@ -42,12 +42,15 @@ const MONTHS = {
   en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
 };
 
+// Фиксированный дедлайн конкурса (UTC+5 Алматы): 16 декабря 2026, 00:00
+const CONTEST_END_AT = Date.UTC(2026, 11, 16, 0, 0, 0) - ALMATY_OFFSET_MS;
+
 // Текущий сезон по времени Алматы: название месяца и сколько осталось до конца.
 export function getSeasonInfo(lang = "ru", now = Date.now()) {
   const local = new Date(now + ALMATY_OFFSET_MS);
   const year = local.getUTCFullYear();
   const month = local.getUTCMonth();
-  const endsAt = Date.UTC(year, month + 1, 1) - ALMATY_OFFSET_MS;
+  const endsAt = CONTEST_END_AT;
   const msLeft = Math.max(0, endsAt - now);
   const totalMinutes = Math.floor(msLeft / 60000);
   const names = MONTHS[lang] ?? MONTHS.ru;
