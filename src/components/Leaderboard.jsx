@@ -1,66 +1,96 @@
 import { useEffect, useState } from "react";
-import { fetchLeaderboard, getCurrentSeason } from "../app/contestStore.js";
+import { CONTEST_DIFFICULTIES, fetchLeaderboard, getSeasonInfo } from "../app/contestStore.js";
 
-function getLang() {
-  try { return localStorage.getItem("kokpar_lang") ?? "ru"; } catch { return "ru"; }
-}
-function t(ru, kz) {
-  return getLang() === "kz" ? kz : ru;
-}
+const TOP = 30;
 
-const MEDALS = ["🥇", "🥈", "🥉"];
-
-export function Leaderboard({ myRiderName, onClose }) {
+export function Leaderboard({ t, lang, onClose, onPlay }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
-  const season = getCurrentSeason();
+  const [season, setSeason] = useState(() => getSeasonInfo(lang));
 
   useEffect(() => {
-    fetchLeaderboard(30)
-      .then(setRows)
-      .catch(() => setError(t("Не удалось загрузить", "Жүктеу сәтсіз болды")));
-  }, []);
+    let alive = true;
+    fetchLeaderboard(TOP)
+      .then((data) => { if (alive) setRows(data); })
+      .catch(() => { if (alive) setError(t("Не удалось загрузить", "Жүктеу сәтсіз болды", "Couldn't load", "Жүктөлгөн жок")); });
+    const timer = setInterval(() => setSeason(getSeasonInfo(lang)), 30000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [lang]);
 
-  const myIndex = rows?.findIndex((r) => r.rider_name === myRiderName) ?? -1;
+  const top = rows?.filter((r) => r.rank <= TOP) ?? [];
+  const meBelow = rows?.find((r) => r.isMe && r.rank > TOP);
+  const pointsLegend = CONTEST_DIFFICULTIES
+    .map((d) => `${t(d.label, d.labelKz, d.labelEn, d.labelKy)} +${d.points}`)
+    .join(" · ");
+
+  function renderRow(row) {
+    const cls = ["cx-lb-row"];
+    if (row.rank <= 3) cls.push(`is-top${row.rank}`);
+    if (row.isMe) cls.push("is-me");
+    return (
+      <div key={row.rank} className={cls.join(" ")}>
+        <span className="cx-lb-rank">{row.rank}</span>
+        <span className="cx-lb-name">
+          {row.riderName}
+          {row.isMe && <em>{t("ВЫ", "СЕН", "YOU", "СЕН")}</em>}
+        </span>
+        <span className="cx-lb-wins">{row.wins}</span>
+        <span className="cx-lb-pts">{row.points}</span>
+      </div>
+    );
+  }
 
   return (
-    <div className="lb-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="lb-sheet">
-        <div className="lb-header">
-          <span className="lb-title">
-            🏆 {t("Таблица лидеров", "Көшбасшылар кестесі")}
-          </span>
-          <span className="lb-season">{season}</span>
-          <button className="lb-close" type="button" onClick={onClose}>✕</button>
+    <div className="cx-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="cx-sheet cx-sheet--tall" role="dialog" aria-modal="true">
+        <div className="cx-head">
+          <span className="cx-head-title">{t("Табло · лидеры", "Табло · көшбасшылар", "Board · leaders", "Табло · лидерлер")}</span>
+          <button type="button" className="cx-close" onClick={onClose} aria-label={t("Закрыть", "Жабу", "Close", "Жабуу")}>✕</button>
         </div>
 
-        <div className="lb-scroll">
-          {rows === null && !error && (
-            <div className="lb-loading">{t("Загружаем…", "Жүктелуде…")}</div>
-          )}
-          {error && <div className="lb-error">{error}</div>}
+        <div className="cx-lb-season">
+          <div>
+            <b>{season.monthName} {season.year}</b>
+            <span>{t("Конкурс 1×1", "Конкурс 1×1", "Contest 1×1", "Конкурс 1×1")}</span>
+          </div>
+          <div className="cx-lb-timer">
+            <span className="cx-label">{t("До конца", "Аяқталуына", "Ends in", "Аягына")}</span>
+            <b>{season.daysLeft}<small>{t("дн", "күн", "d", "күн")}</small> {String(season.hoursLeft).padStart(2, "0")}:{String(season.minutesLeft).padStart(2, "0")}</b>
+          </div>
+        </div>
+
+        <div className="cx-lb-row cx-lb-cols">
+          <span>#</span>
+          <span>{t("Всадник", "Шабандоз", "Rider", "Чабандес")}</span>
+          <span>{t("Поб.", "Жең.", "W", "Жең.")}</span>
+          <span>{t("Очк.", "Ұп.", "Pts", "Уп.")}</span>
+        </div>
+
+        <div className="cx-lb-scroll">
+          {rows === null && !error && <div className="cx-lb-empty">{t("Загружаем…", "Жүктелуде…", "Loading…", "Жүктөлүүдө…")}</div>}
+          {error && <div className="cx-lb-empty">{error}</div>}
           {rows?.length === 0 && (
-            <div className="lb-empty">
-              {t("Пока никто не участвовал в этом сезоне.", "Бұл маусымда ешкім қатыспады.")}
+            <div className="cx-lb-empty">
+              <b>{t("Табло пустое", "Табло бос", "Board is empty", "Табло бош")}</b>
+              {t("Выиграйте матч 1×1 — и первое место ваше.", "1×1 матчты жеңсең — бірінші орын сенікі.", "Win a 1v1 match and first place is yours.", "1×1 матчты жеңсең — биринчи орун сеники.")}
             </div>
           )}
-          {rows?.map((row, i) => {
-            const isMe = i === myIndex;
-            return (
-              <div key={i} className={`lb-row${isMe ? " lb-row-me" : ""}${i < 3 ? " lb-row-top" : ""}`}>
-                <span className="lb-rank">
-                  {i < 3 ? MEDALS[i] : <span className="lb-rank-num">{i + 1}</span>}
-                </span>
-                <span className="lb-name">{row.rider_name}{isMe && <span className="lb-you"> {t("(вы)", "(сіз)")}</span>}</span>
-                <span className="lb-wins">{row.wins} {t("поб.", "жең.")}</span>
-                <span className="lb-pts">{row.total_points} {t("оч.", "ұп.")}</span>
-              </div>
-            );
-          })}
+          {top.map(renderRow)}
+          {meBelow && (
+            <>
+              <div className="cx-lb-gap">⋯</div>
+              {renderRow(meBelow)}
+            </>
+          )}
         </div>
 
-        <div className="lb-footer">
-          {t("Очки: Легко ×1 · Нормально ×2 · Жёстко ×3 · ИМБА ×5", "Ұпай: Жеңіл ×1 · Орташа ×2 · Қиын ×3 · ИМБА ×5")}
+        <div className="cx-lb-foot">
+          <p>{pointsLegend}<br />{t("Равенство очков — выше тот, кто набрал раньше", "Ұпай тең болса — ертерек жинаған жоғары", "Ties: whoever got there first ranks higher", "Упай тең болсо — эртерээк чогулткан жогору")}</p>
+          {onPlay && (
+            <button type="button" className="cx-cta" onClick={onPlay}>
+              <span>{t("Играть", "Ұпай жинау", "Play", "Ойноо")}</span><span>▶</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

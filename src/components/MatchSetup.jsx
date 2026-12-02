@@ -9,8 +9,9 @@ import { Shop } from "./Shop.jsx";
 import { AboutGame } from "./AboutGame.jsx";
 import { EFIR_NEWS } from "../app/efirNews.js";
 import { matchHistoryStore } from "../app/matchHistoryStore.js";
-import { CONTEST_DIFFICULTIES } from "../app/contestStore.js";
+import { fetchMyContestStatus } from "../app/contestStore.js";
 import { Leaderboard } from "./Leaderboard.jsx";
+import { ContestBanner, ContestSheet } from "./ContestSheet.jsx";
 
 const _coinFmt = new Intl.NumberFormat("ru-RU");
 function formatCoins(value) {
@@ -405,6 +406,17 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
   const [showCoinScreen, setShowCoinScreen] = useState(false);
   const [showContest, setShowContest] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [contestStatus, setContestStatus] = useState(null);
+  const contestSignedIn = auth.status === "signed-in";
+
+  // Статус конкурса: на главном экране и при каждом открытии окна конкурса
+  useEffect(() => {
+    if (!contestSignedIn) { setContestStatus(null); return undefined; }
+    if (!homeScreen && !showContest && !showLeaderboard) return undefined;
+    let alive = true;
+    fetchMyContestStatus().then((status) => { if (alive) setContestStatus(status); });
+    return () => { alive = false; };
+  }, [contestSignedIn, homeScreen, showContest, showLeaderboard]);
   function lsGet(key, def) { try { const v = localStorage.getItem(key); return v !== null ? v : def; } catch { return def; } }
   const [lang, setLangState] = useState(() => settings.lang ?? lsGet("kokpar_lang", "ru"));
   const [sfxVol, setSfxVol] = useState(() => settings.sfxVol ?? Number(lsGet("kokpar_sfx", "78")));
@@ -556,14 +568,13 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
               </div>
 
               {/* Contest banner */}
-              <button type="button" className="home-contest-banner" onClick={() => setShowContest(true)}>
-                <span className="home-contest-icon">🏆</span>
-                <span className="home-contest-copy">
-                  <strong>{t("КОНКУРС · 1×1", "КОНКУРС · 1×1", "CONTEST · 1×1")}</strong>
-                  <span>{t("Таблица лидеров · победи один на один", "Лидерлер кестесі · жеке жеңіс", "Leaderboard · 1v1 wins")}</span>
-                </span>
-                <span className="home-contest-arrow">›</span>
-              </button>
+              <ContestBanner
+                t={t}
+                lang={lang}
+                signedIn={contestSignedIn}
+                status={contestStatus}
+                onOpen={() => setShowContest(true)}
+              />
 
               {auth.status !== "signed-in" && (
                 <div className="home-guest-strip">
@@ -1158,65 +1169,30 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
         </div>
       )}
 
-      {/* Contest difficulty picker */}
+      {/* Contest */}
       {showContest && (
-        <div className="ct-overlay" onClick={(e) => { if (e.target === e.currentTarget) setShowContest(false); }}>
-          <div className="ct-sheet">
-            <div className="ct-header">
-              <span className="ct-title">🏆 {t("Конкурс 1×1", "Конкурс 1×1", "Contest 1×1")}</span>
-              <button className="ct-close" type="button" onClick={() => setShowContest(false)}>✕</button>
-            </div>
-            <p className="ct-desc">
-              {t(
-                "Выиграй матч 1×1 против ИИ. Очки зависят от сложности.",
-                "1×1 матчта ЖИ-ға қарсы жең. Ұпай қиындыққа байланысты.",
-                "Beat the AI in 1v1. Points depend on difficulty."
-              )}
-            </p>
-
-            {auth.status !== "signed-in" ? (
-              <div className="ct-auth-warn">
-                <span>⚠️ {t("Для участия нужен аккаунт", "Қатысу үшін тіркелу қажет", "Account required to participate")}</span>
-                <button className="ct-login-btn" type="button" onClick={() => { setShowContest(false); onBackToLogin(); }}>
-                  {t("Войти / Зарегистрироваться", "Кіру / Тіркелу", "Sign in / Sign up")}
-                </button>
-              </div>
-            ) : (
-              <div className="ct-diff-list">
-                {CONTEST_DIFFICULTIES.map((diff) => (
-                  <button
-                    key={diff.key}
-                    className="ct-diff-btn"
-                    type="button"
-                    style={{ "--diff-color": diff.color }}
-                    onClick={() => {
-                      setShowContest(false);
-                      onStart({ teamSize: 1, modeId: "kokpar", difficulty: diff.key, contestMode: true, goalType: "kazan" });
-                    }}
-                  >
-                    <span className="ct-diff-label" style={{ color: diff.color }}>{t(diff.label, diff.labelKz, diff.label)}</span>
-                    <span className="ct-diff-pts">
-                      <span className="ct-diff-pts-num">×{diff.points}</span>
-                      <span className="ct-diff-pts-text">{t("очк. за победу", "жеңіс ұпайы", "pts per win")}</span>
-                    </span>
-                    <span className="ct-diff-arrow">›</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <button className="ct-lb-btn" type="button" onClick={() => { setShowContest(false); setShowLeaderboard(true); }}>
-              📊 {t("Таблица лидеров", "Көшбасшылар кестесі", "Leaderboard")}
-            </button>
-          </div>
-        </div>
+        <ContestSheet
+          t={t}
+          lang={lang}
+          signedIn={contestSignedIn}
+          status={contestStatus}
+          onClose={() => setShowContest(false)}
+          onLogin={() => { setShowContest(false); onBackToLogin(); }}
+          onLeaderboard={() => { setShowContest(false); setShowLeaderboard(true); }}
+          onStart={(difficulty) => {
+            setShowContest(false);
+            onStart({ teamSize: 1, modeId: "kokpar", difficulty, contestMode: true, goalType: "kazan" });
+          }}
+        />
       )}
 
       {/* Leaderboard */}
       {showLeaderboard && (
         <Leaderboard
-          myRiderName={profile.riderName}
+          t={t}
+          lang={lang}
           onClose={() => setShowLeaderboard(false)}
+          onPlay={() => { setShowLeaderboard(false); setShowContest(true); }}
         />
       )}
     </section>

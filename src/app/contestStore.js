@@ -1,60 +1,102 @@
 import { supabase } from "./supabaseClient.js";
 
+// Очки и проверки живут на сервере (supabase/migrations/015_contest_secure.sql).
+// Здесь — только подписи для интерфейса.
 export const CONTEST_DIFFICULTIES = [
-  { key: "easy",   label: "Легко",    labelKz: "Жеңіл",   points: 1, color: "#4caf76" },
-  { key: "normal", label: "Нормально",labelKz: "Орташа",  points: 2, color: "#f4c842" },
-  { key: "hard",   label: "Жёстко",   labelKz: "Қиын",    points: 3, color: "#e07c3a" },
-  { key: "imba",   label: "ИМБА",     labelKz: "ИМБА",    points: 5, color: "#c44bde" },
+  { key: "easy",   label: "Легко",     labelKz: "Жеңіл",  labelEn: "Easy",   labelKy: "Жеңил",  points: 1 },
+  { key: "normal", label: "Нормально", labelKz: "Орташа", labelEn: "Normal", labelKy: "Орточо", points: 2 },
+  { key: "hard",   label: "Жёстко",    labelKz: "Қиын",   labelEn: "Hard",   labelKy: "Кыйын",  points: 3 },
+  { key: "imba",   label: "ИМБА",      labelKz: "ИМБА",   labelEn: "IMBA",   labelKy: "ИМБА",   points: 5 },
 ];
+
+export const CONTEST_DAILY_LIMIT = 10;
+
+// Приз конкурса. Пока null — строка «Приз» в окне конкурса скрыта.
+// Пример: { ru: "Топ-3 — по 5 000 ⌾", kz: "Үздік 3 — 5 000 ⌾-ден", en: "Top 3 — 5,000 ⌾ each" }
+export const CONTEST_PRIZE = null;
+
+const LAST_DIFFICULTY_KEY = "kokpar_contest_difficulty";
+const ALMATY_OFFSET_MS = 5 * 60 * 60 * 1000; // Казахстан: UTC+5 круглый год
 
 export function getDifficultyMeta(key) {
   return CONTEST_DIFFICULTIES.find((d) => d.key === key) ?? CONTEST_DIFFICULTIES[1];
 }
 
-export function getCurrentSeason() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+export function readLastDifficulty() {
+  try {
+    const value = localStorage.getItem(LAST_DIFFICULTY_KEY);
+    return CONTEST_DIFFICULTIES.some((d) => d.key === value) ? value : "normal";
+  } catch {
+    return "normal";
+  }
 }
 
+export function saveLastDifficulty(key) {
+  try { localStorage.setItem(LAST_DIFFICULTY_KEY, key); } catch { /* ignore */ }
+}
+
+const MONTHS = {
+  ru: ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"],
+  kz: ["Қаңтар", "Ақпан", "Наурыз", "Сәуір", "Мамыр", "Маусым", "Шілде", "Тамыз", "Қыркүйек", "Қазан", "Қараша", "Желтоқсан"],
+  ky: ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"],
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+};
+
+// Текущий сезон по времени Алматы: название месяца и сколько осталось до конца.
+export function getSeasonInfo(lang = "ru", now = Date.now()) {
+  const local = new Date(now + ALMATY_OFFSET_MS);
+  const year = local.getUTCFullYear();
+  const month = local.getUTCMonth();
+  const endsAt = Date.UTC(year, month + 1, 1) - ALMATY_OFFSET_MS;
+  const msLeft = Math.max(0, endsAt - now);
+  const totalMinutes = Math.floor(msLeft / 60000);
+  const names = MONTHS[lang] ?? MONTHS.ru;
+  return {
+    season: `${year}-${String(month + 1).padStart(2, "0")}`,
+    monthName: names[month],
+    year,
+    daysLeft: Math.floor(totalMinutes / 1440),
+    hoursLeft: Math.floor((totalMinutes % 1440) / 60),
+    minutesLeft: totalMinutes % 60,
+  };
+}
+
+// Победа записывается на сервере: он сам считает очки, сезон и лимиты.
+// Возвращает { ok, points?, today?, reason? }.
 export async function saveContestWin({ riderName, difficulty }) {
-  if (!supabase) return;
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) return;
-
-  const meta = getDifficultyMeta(difficulty);
-  const { error } = await supabase.from("contest_entries").insert({
-    user_id: user.id,
-    rider_name: riderName,
-    difficulty: meta.key,
-    points: meta.points,
-    season: getCurrentSeason(),
+  if (!supabase) return { ok: false, reason: "unconfigured" };
+  const { data, error } = await supabase.rpc("submit_contest_win", {
+    p_difficulty: getDifficultyMeta(difficulty).key,
+    p_rider_name: riderName ?? "",
   });
-  if (error) console.warn("contest win save failed", error);
+  if (error) {
+    console.warn("contest win save failed", error);
+    return { ok: false, reason: "error" };
+  }
+  return data ?? { ok: false, reason: "error" };
 }
 
+// Топ N текущего сезона + строка текущего игрока, даже если он ниже N.
 export async function fetchLeaderboard(limit = 30) {
   if (!supabase) return [];
-  const season = getCurrentSeason();
+  const { data, error } = await supabase.rpc("get_contest_leaderboard", { p_limit: limit });
+  if (error) throw error;
+  return (data ?? []).map((row) => ({
+    rank: Number(row.rank),
+    riderName: row.rider_name,
+    points: Number(row.total_points),
+    wins: Number(row.wins),
+    isMe: Boolean(row.is_me),
+  }));
+}
 
-  const { data, error } = await supabase
-    .from("contest_entries")
-    .select("user_id, rider_name, points, played_at")
-    .eq("season", season)
-    .order("played_at", { ascending: false });
-
-  if (error || !data) return [];
-
-  const byUser = {};
-  for (const row of data) {
-    if (!byUser[row.user_id]) {
-      byUser[row.user_id] = { rider_name: row.rider_name, total_points: 0, wins: 0 };
-    }
-    byUser[row.user_id].total_points += row.points;
-    byUser[row.user_id].wins += 1;
-    byUser[row.user_id].rider_name = row.rider_name;
+// { season, players, rank|null, points, wins, today, gap|null }
+export async function fetchMyContestStatus() {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc("get_my_contest_status");
+  if (error) {
+    console.warn("contest status failed", error);
+    return null;
   }
-
-  return Object.values(byUser)
-    .sort((a, b) => b.total_points - a.total_points || b.wins - a.wins)
-    .slice(0, limit);
+  return data ?? null;
 }
