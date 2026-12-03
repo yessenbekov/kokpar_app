@@ -95,16 +95,24 @@ as $$
     select
       e.user_id,
       (array_agg(e.rider_name order by e.played_at desc))[1] as rider_name,
-      max(e.points)::bigint                                   as total_points,
-      count(*)::bigint                                        as wins,
-      min(e.played_at) filter (where e.points = max(e.points) over (partition by e.user_id)) as best_at
+      max(e.points)::bigint  as total_points,
+      count(*)::bigint       as wins
     from contest_entries e
     join s on e.season = s.season
     group by e.user_id
   ),
+  best_at as (
+    select e.user_id, min(e.played_at) as best_at
+    from contest_entries e
+    join s on e.season = s.season
+    join agg a on e.user_id = a.user_id and e.points = a.total_points
+    group by e.user_id
+  ),
   ranked as (
-    select a.*, row_number() over (order by a.total_points desc, a.best_at asc) as rank
+    select a.*, b.best_at,
+           row_number() over (order by a.total_points desc, b.best_at asc) as rank
     from agg a
+    join best_at b on a.user_id = b.user_id
   )
   select r.rank, r.rider_name, r.total_points, r.wins, coalesce(r.user_id = auth.uid(), false) as is_me, s.season
   from ranked r
@@ -130,15 +138,23 @@ as $$
       date_trunc('day', now() at time zone 'Asia/Almaty') at time zone 'Asia/Almaty' as day_start
   ),
   agg as (
-    select e.user_id, max(e.points)::bigint as total_points, count(*)::bigint as wins,
-           min(e.played_at) filter (where e.points = max(e.points) over (partition by e.user_id)) as best_at
+    select e.user_id, max(e.points)::bigint as total_points, count(*)::bigint as wins
     from contest_entries e
     join s on e.season = s.season
     group by e.user_id
   ),
+  best_at as (
+    select e.user_id, min(e.played_at) as best_at
+    from contest_entries e
+    join s on e.season = s.season
+    join agg a on e.user_id = a.user_id and e.points = a.total_points
+    group by e.user_id
+  ),
   ranked as (
-    select a.*, row_number() over (order by a.total_points desc, a.best_at asc) as rank
+    select a.*, b.best_at,
+           row_number() over (order by a.total_points desc, b.best_at asc) as rank
     from agg a
+    join best_at b on a.user_id = b.user_id
   ),
   me as (select * from ranked where user_id = auth.uid())
   select jsonb_build_object(
