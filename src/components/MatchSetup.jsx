@@ -9,6 +9,9 @@ import { Shop } from "./Shop.jsx";
 import { AboutGame } from "./AboutGame.jsx";
 import { EFIR_NEWS } from "../app/efirNews.js";
 import { matchHistoryStore } from "../app/matchHistoryStore.js";
+import { fetchMyContestStatus } from "../app/contestStore.js";
+import { Leaderboard } from "./Leaderboard.jsx";
+import { ContestBanner, ContestSheet } from "./ContestSheet.jsx";
 
 const _coinFmt = new Intl.NumberFormat("ru-RU");
 function formatCoins(value) {
@@ -401,6 +404,19 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
   const [stableCardOpen, setStableCardOpen] = useState(false);
   const [showCoinShop, setShowCoinShop] = useState(false);
   const [showCoinScreen, setShowCoinScreen] = useState(false);
+  const [showContest, setShowContest] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [contestStatus, setContestStatus] = useState(null);
+  const contestSignedIn = auth.status === "signed-in";
+
+  // Статус конкурса: на главном экране и при каждом открытии окна конкурса
+  useEffect(() => {
+    if (!contestSignedIn) { setContestStatus(null); return undefined; }
+    if (!homeScreen && !showContest && !showLeaderboard) return undefined;
+    let alive = true;
+    fetchMyContestStatus().then((status) => { if (alive) setContestStatus(status); });
+    return () => { alive = false; };
+  }, [contestSignedIn, homeScreen, showContest, showLeaderboard]);
   function lsGet(key, def) { try { const v = localStorage.getItem(key); return v !== null ? v : def; } catch { return def; } }
   const [lang, setLangState] = useState(() => settings.lang ?? lsGet("kokpar_lang", "ru"));
   const [sfxVol, setSfxVol] = useState(() => settings.sfxVol ?? Number(lsGet("kokpar_sfx", "78")));
@@ -550,6 +566,15 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
                   {t("Настройки", "Баптаулар", "Settings")}
                 </button>
               </div>
+
+              {/* Contest banner */}
+              <ContestBanner
+                t={t}
+                lang={lang}
+                signedIn={contestSignedIn}
+                status={contestStatus}
+                onOpen={() => setShowContest(true)}
+              />
 
               {auth.status !== "signed-in" && (
                 <div className="home-guest-strip">
@@ -805,10 +830,10 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
                           { id: "easy",   label: t("ЛЕГКО", "ЖЕҢІЛ", "EASY")  },
                           { id: "normal", label: t("НОРМА", "ОРТАША", "NORMAL") },
                           { id: "hard",   label: t("ЖЁСТКО", "ҚИЫН", "HARD") },
-                          { id: "imba",   label: "ИМБА", imba: true }
-                        ].map(({ id, label, imba: isImba }) => (
+                          { id: "imba",   label: "ИМБА" }
+                        ].map(({ id, label }) => (
                           <button key={id} type="button"
-                            className={`wizard-diff-seg-btn${(settings.difficulty ?? "normal") === id ? " active" : ""}${isImba ? " imba" : ""}`}
+                            className={`wizard-diff-seg-btn${(settings.difficulty ?? "normal") === id ? " active" : ""}${id === "imba" ? " imba" : ""}`}
                             onClick={() => onSettingChange("difficulty", id)}>
                             {label}
                           </button>
@@ -1142,6 +1167,33 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
             </div>
           </div>
         </div>
+      )}
+
+      {/* Contest */}
+      {showContest && (
+        <ContestSheet
+          t={t}
+          lang={lang}
+          signedIn={contestSignedIn}
+          status={contestStatus}
+          onClose={() => setShowContest(false)}
+          onLogin={() => { setShowContest(false); onBackToLogin(); }}
+          onLeaderboard={() => { setShowContest(false); setShowLeaderboard(true); }}
+          onStart={(difficulty) => {
+            setShowContest(false);
+            onStart({ teamSize: 1, modeId: "kokpar", difficulty, contestMode: true, goalType: "kazan" });
+          }}
+        />
+      )}
+
+      {/* Leaderboard */}
+      {showLeaderboard && (
+        <Leaderboard
+          t={t}
+          lang={lang}
+          onClose={() => setShowLeaderboard(false)}
+          onPlay={() => { setShowLeaderboard(false); setShowContest(true); }}
+        />
       )}
     </section>
   );

@@ -126,11 +126,76 @@ export function MatchHud({
         </div>
       </div>
 
+      {/* ── Duel mode indicator ── */}
+      {hud.duelMode && !hud.contestActive && (
+        <div className="nh-duel-wrap">
+          <div className="nh-duel-label">{t("Жекпе-жек", "Жекпе-жек", "Duel")}</div>
+          <div className={`nh-duel-position${hud.duelPositionLead ? ` nh-duel-${hud.duelPositionLead}` : " nh-duel-neutral"}`}>
+            {hud.duelPositionLead === "blue"
+              ? t("Синие в позиции", "Көк орында", "Blue in position")
+              : hud.duelPositionLead === "red"
+              ? t("Красные в позиции", "Қызыл орында", "Red in position")
+              : t("Борьба за позицию", "Орын үшін күрес", "Fighting for position")}
+          </div>
+        </div>
+      )}
+
+      {/* ── Contest bar ── */}
+      {hud.contestActive && (
+        <div className="nh-contest-wrap">
+          <div className="nh-contest-label">
+            {hud.contestMode === "mounted"
+              ? t("Тянут серке", "Серке тартысы", "Tug of serke")
+              : t("Борьба за серке", "Серке үшін күрес", "Contest")}
+          </div>
+          <div className="nh-contest-tug">
+            <div className="nh-ct-blue" />
+            <div className="nh-ct-red" />
+            <div
+              className="nh-ct-thumb"
+              style={{ left: `${((hud.contestProgress ?? 0) + 1) / 2 * 100}%` }}
+            />
+          </div>
+          <div className="nh-contest-timer-bar">
+            <div
+              className="nh-contest-timer-fill"
+              style={{
+                width: `${(1 - (hud.contestTimeLeft ?? 0) / (hud.contestMode === "mounted" ? 2.35 : 1.55)) * 100}%`
+              }}
+            />
+          </div>
+          {hud.contestMode === "mounted" && (
+            <div className="nh-rhythm-row">
+              <div
+                className="nh-rhythm-beat"
+                style={{
+                  opacity: Math.max(0, 1 - (hud.contestBeatPhase ?? 0) * 2.2),
+                  transform: `scale(${1 + (hud.contestBeatPhase ?? 0) * 0.55})`,
+                }}
+              />
+              {hud.rhythmFeedback === "perfect" && (
+                <span className="nh-rhythm-fb nh-rhythm-perfect">
+                  {t("ИДЕАЛЬНО", "КЕРЕМЕТ", "PERFECT")}
+                </span>
+              )}
+              {hud.rhythmFeedback === "good" && (
+                <span className="nh-rhythm-fb nh-rhythm-good">
+                  {t("ХОРОШО", "ЖАҚСЫ", "GOOD")}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ── Bottom strip ── */}
       <div className="nh-bottom">
         {!isTouchDevice && (
           <div className="nh-actions">
-            <button className="nh-action-btn nh-action-amber" type="button">
+            {hud.grabBlocked && (
+              <div className="nh-grab-hint">{t("Замедли лошадь", "Жылдамдықты азайт", "Slow down")}</div>
+            )}
+            <button className={`nh-action-btn nh-action-amber${hud.grabBlocked ? " nh-action-blocked" : ""}`} type="button">
               <span className="nh-action-amber-icon" />
               {playerHoldsSerke
                 ? t("Бросить", "Лақтыру", "Throw")

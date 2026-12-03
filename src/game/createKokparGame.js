@@ -32,7 +32,7 @@ import { createArenaV2 } from "./arenaV2.js";
 import { createThrowSystem } from "./throwSystem.js";
 import { createAISystem } from "./aiSystem.js";
 import { createCameraSystem } from "./cameraSystem.js";
-import { createContestSystem } from "./contestSystem.js";
+import { createContestSystem, MAX_GRAB_SPEED } from "./contestSystem.js";
 import { createRiderMovement } from "./riderMovement.js";
 
 
@@ -454,6 +454,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
     duelRiders: new Set(),
     playerGoals: 0,
     playerSteals: 0,
+    playerContestsWon: 0,
+    playerContestsLost: 0,
     breakawayCooldown: 0,
     announcedFinal30: false,
     announcedFinal10: false,
@@ -762,6 +764,10 @@ export function createKokparGame(container, onHudChange, options = {}) {
       return canThrowAtTarget(player) ? "Удерживай Space" : "Удерживай Space — бросок";
     }
     if (kokpar.holder) return `${kokpar.holder.name} держит`;
+    const distToSerke = distance2D(player, kokpar);
+    if (distToSerke < GRAB_RADIUS && Math.hypot(player.vx, player.vz) > MAX_GRAB_SPEED) {
+      return "Замедли лошадь";
+    }
     return "Кокпар на поле";
   }
 
@@ -834,6 +840,37 @@ export function createKokparGame(container, onHudChange, options = {}) {
       mountedContest,
       contestBalance,
       contestLeadingTeam,
+      contestActive: kokpar.contest.active && (
+        mountedContest ||
+        (kokpar.contest.mode !== "mounted" && contestCandidates().some((r) => r.human))
+      ),
+      contestProgress: kokpar.contest.progress,
+      contestMode: kokpar.contest.active ? kokpar.contest.mode : null,
+      contestTimeLeft: kokpar.contest.active
+        ? Math.max(0, (kokpar.contest.mode === "mounted" ? MOUNTED_CONTEST_MAX_SECONDS : CONTEST_MAX_SECONDS) - kokpar.contest.time)
+        : 0,
+      contestBeatPhase: mountedContest ? (kokpar.contest.time % 0.5) / 0.5 : 0,
+      rhythmFeedback: mountedContest ? (player.rhythmFeedback ?? null) : null,
+      playerTeam: player.team,
+      duelMode: match.duelMode,
+      duelPositionLead: (() => {
+        if (!match.duelMode || kokpar.holder || kokpar.contest.active) return null;
+        const duelArr = Array.from(match.duelRiders);
+        if (duelArr.length < 2) return null;
+        const [a, b] = duelArr;
+        const aDist = distance2D(a, kokpar);
+        const bDist = distance2D(b, kokpar);
+        if (Math.abs(aDist - bDist) < 1.0) return null;
+        return aDist < bDist ? a.team : b.team;
+      })(),
+      grabBlocked:
+        !kokpar.holder &&
+        !kokpar.contest.active &&
+        !kokpar.flightTeam &&
+        match.phase === "live" &&
+        !match.over &&
+        distance2D(player, kokpar) < GRAB_RADIUS &&
+        Math.hypot(player.vx, player.vz) > MAX_GRAB_SPEED,
       bodyCheckCooldown: clamp(player.bodyCheckCooldown / BODY_CHECK_COOLDOWN_SECONDS, 0, 1),
       bodyCheckActive: contactSystem.isBodyCheckActive(player),
       bodyCheckReady:
@@ -988,8 +1025,9 @@ export function createKokparGame(container, onHudChange, options = {}) {
     if (typeof nextInput.action === "boolean") {
       touchInput.action = nextInput.action;
 
-      if (touchInput.action && !wasActionPressed && kokpar.holder === player) {
-        startThrowCharge(player);
+      if (touchInput.action && !wasActionPressed) {
+        processRhythmTap();
+        if (kokpar.holder === player) startThrowCharge(player);
       } else if (!touchInput.action && wasActionPressed) {
         releaseThrowCharge(player);
       }
@@ -1039,7 +1077,38 @@ export function createKokparGame(container, onHudChange, options = {}) {
     gamepadWasActive = false;
   }
 
+  function processRhythmTap() {
+    if (!isMountedContestParticipant(player)) return;
+    const now = performance.now();
+    const lastTap = player.rhythmLastTap ?? 0;
+    const interval = lastTap > 0 ? (now - lastTap) / 1000 : 999;
+
+    let burst = 0;
+    let quality = "miss";
+
+    if (interval >= 0.3 && interval <= 0.7) {
+      burst = 0.38;
+      quality = "perfect";
+    } else if (interval >= 0.15 && interval <= 0.9) {
+      burst = 0.18;
+      quality = "good";
+    } else if (interval > 0.9) {
+      burst = 0.12;
+      quality = "good";
+    }
+
+    player.rhythmLastTap = now;
+    player.tugEffort = clamp((player.tugEffort ?? 0) + burst, 0, 1);
+    player.rhythmFeedback = quality;
+    player.rhythmFeedbackAge = 0;
+  }
+
   function clearContest() {
+    if (kokpar.contest.mode === "mounted" && isMountedContestParticipant(player)) {
+      keys.delete(" ");
+      touchInput.action = false;
+      player.throwCooldown = Math.max(player.throwCooldown ?? 0, 0.55);
+    }
     kokpar.contest.active = false;
     kokpar.contest.mode = "loose";
     kokpar.contest.progress = 0;
@@ -1047,6 +1116,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
     kokpar.contest.leader = null;
     kokpar.contest.holder = null;
     kokpar.contest.challenger = null;
+    player.rhythmLastTap = 0;
+    player.rhythmFeedback = null;
     riders.forEach((rider) => {
       rider.tugEffort = 0;
     });
@@ -1396,6 +1467,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
     match.finishEventSent = false;
     match.playerGoals = 0;
     match.playerSteals = 0;
+    match.playerContestsWon = 0;
+    match.playerContestsLost = 0;
     match.blueHoldSec = 0;
     match.redHoldSec = 0;
     match.announcedFinal30 = false;
@@ -2199,10 +2272,13 @@ export function createKokparGame(container, onHudChange, options = {}) {
       keys.delete(key);
       return;
     }
-    if (key === " " && !event.repeat && kokpar.holder === player) {
-      if (startThrowCharge(player)) {
-        keys.delete(key);
-        return;
+    if (key === " " && !event.repeat) {
+      processRhythmTap();
+      if (kokpar.holder === player) {
+        if (startThrowCharge(player)) {
+          keys.delete(key);
+          return;
+        }
       }
     }
     if (key === " " && kokpar.throwCharging) {
@@ -2232,7 +2308,9 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
     readGamepad();
 
-    const dt = clamp((now - lastFrameTime) / 1000, 0, 0.033);
+    const rawDt = clamp((now - lastFrameTime) / 1000, 0, 0.033);
+    const inMountedDuel = isMountedContestParticipant(player);
+    const dt = inMountedDuel ? rawDt * 0.6 : rawDt;
     const time = now / 1000;
     lastFrameTime = now;
 
@@ -2274,8 +2352,11 @@ export function createKokparGame(container, onHudChange, options = {}) {
               match.finishEventSent = true;
               emitMatchEvent("match_finished", {
                 winner,
+                score: { blue: match.blue, red: match.red },
                 playerGoals: match.playerGoals,
-                playerSteals: match.playerSteals
+                playerSteals: match.playerSteals,
+                playerContestsWon: match.playerContestsWon,
+                playerContestsLost: match.playerContestsLost
               });
             }
             showMessage(winner, "Можно начать новый матч.", 999);
@@ -2300,6 +2381,10 @@ export function createKokparGame(container, onHudChange, options = {}) {
     arenaPresentation.update(dt, time);
     updateCamera(dt);
     renderer.render(scene, camera);
+    if (player.rhythmFeedback) {
+      player.rhythmFeedbackAge = (player.rhythmFeedbackAge ?? 0) + rawDt;
+      if (player.rhythmFeedbackAge > 0.45) player.rhythmFeedback = null;
+    }
     publishHud();
     animationFrame = requestAnimationFrame(frame);
   }
