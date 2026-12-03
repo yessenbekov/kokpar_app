@@ -5,7 +5,7 @@ import { supabase } from "./supabaseClient.js";
 export const CONTEST_DIFFICULTIES = [
   { key: "easy",   label: "Легко",     labelKz: "Жеңіл",  labelEn: "Easy",   labelKy: "Жеңил",  points: 1 },
   { key: "normal", label: "Нормально", labelKz: "Орташа", labelEn: "Normal", labelKy: "Орточо", points: 2 },
-  { key: "hard",   label: "Жёстко",    labelKz: "Қиын",   labelEn: "Hard",   labelKy: "Кыйын",  points: 3 },
+  { key: "hard",   label: "Жёстко",    labelKz: "Қиын",   labelEn: "Hard",   labelKy: "Кыйын",  points: 4 },
   { key: "imba",   label: "ИМБА",      labelKz: "ИМБА",   labelEn: "IMBA",   labelKy: "ИМБА",   points: 10 },
 ];
 
@@ -64,13 +64,14 @@ export function getSeasonInfo(lang = "ru", now = Date.now()) {
   };
 }
 
-// Победа записывается на сервере: он сам считает очки, сезон и лимиты.
-// Возвращает { ok, points?, today?, reason? }.
-export async function saveContestWin({ riderName, difficulty }) {
+// Победа записывается на сервере: он сам считает очки (goals × rate), сезон и лимиты.
+// Возвращает { ok, points?, reason? }.
+export async function saveContestWin({ riderName, difficulty, goals }) {
   if (!supabase) return { ok: false, reason: "unconfigured" };
   const { data, error } = await supabase.rpc("submit_contest_win", {
     p_difficulty: getDifficultyMeta(difficulty).key,
     p_rider_name: riderName ?? "",
+    p_goals: Math.max(0, Math.floor(goals ?? 0)),
   });
   if (error) {
     console.warn("contest win save failed", error);

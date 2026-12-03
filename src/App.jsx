@@ -449,6 +449,7 @@ export default function App() {
         saveContestWin({
           riderName: currentProfile.riderName,
           difficulty: settingsSnapshot.difficulty ?? "normal",
+          goals: event.playerGoals ?? 0,
         }).catch((error) => {
           console.warn("contest win save failed", error);
         });

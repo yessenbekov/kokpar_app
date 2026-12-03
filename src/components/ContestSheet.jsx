@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  CONTEST_DAILY_LIMIT,
   CONTEST_DIFFICULTIES,
   CONTEST_PRIZE,
   getSeasonInfo,
@@ -50,8 +49,6 @@ export function ContestBanner({ t, lang, signedIn, status, onOpen }) {
 export function ContestSheet({ t, lang, signedIn, status, onClose, onStart, onLogin, onLeaderboard }) {
   const [difficulty, setDifficulty] = useState(readLastDifficulty);
   const season = getSeasonInfo(lang);
-  const today = status?.today ?? 0;
-  const limitReached = signedIn && today >= CONTEST_DAILY_LIMIT;
   const prize = CONTEST_PRIZE ? t(CONTEST_PRIZE.ru, CONTEST_PRIZE.kz, CONTEST_PRIZE.en, CONTEST_PRIZE.ky) : "";
 
   function pick(key) {
@@ -107,24 +104,23 @@ export function ContestSheet({ t, lang, signedIn, status, onClose, onStart, onLo
                 className={`cx-seg-btn${difficulty === diff.key ? " is-on" : ""}${diff.key === "imba" ? " is-imba" : ""}`}
                 onClick={() => pick(diff.key)}
               >
-                <b>+{diff.points}</b>
+                <b>{diff.points}</b>
                 <span>{difficultyLabel(diff, t)}</span>
               </button>
             ))}
           </div>
           <p className="cx-rules">
             {t(
-              `1×1 против ИИ · казан. Очки — только за победу. В зачёт идут до ${CONTEST_DAILY_LIMIT} побед в день`,
-              `ЖИ-ға қарсы 1×1 · қазан. Ұпай тек жеңіс үшін. Күніне ${CONTEST_DAILY_LIMIT} жеңіске дейін есептеледі`,
-              `1v1 vs AI · kazan. Points for wins only. Up to ${CONTEST_DAILY_LIMIT} wins a day count`,
-              `ЖИге каршы 1×1 · казан. Упай жеңиш үчүн гана. Күнүнө ${CONTEST_DAILY_LIMIT} жеңишке чейин эсептелет`
+              "1×1 против ИИ · казан. Очки = голы × сложность. В зачёт идёт лучший результат за один матч.",
+              "ЖИ-ға қарсы 1×1 · қазан. Ұпай = голдар × қиындық. Бір матчтың ең жоғары нәтижесі есептеледі.",
+              "1v1 vs AI · kazan. Points = goals × difficulty. Best single match result counts.",
+              "ЖИге каршы 1×1 · казан. Упай = голдор × кыйынчылык. Бир матчтын эң жакшы натыйжасы эсептелет."
             )}
-            {signedIn && <> · <b>{t("сегодня", "бүгін", "today", "бүгүн")} {Math.min(today, CONTEST_DAILY_LIMIT)}/{CONTEST_DAILY_LIMIT}</b></>}
           </p>
 
           {signedIn && (
             <button type="button" className="cx-cta" onClick={() => onStart(difficulty)}>
-              <span>{limitReached ? t("Играть без очков", "Ұпайсыз ойнау", "Play for fun", "Упайсыз ойноо") : t("Начать", "Бастау", "Start", "Баштоо")}</span><span>▶</span>
+              <span>{t("Начать", "Бастау", "Start", "Баштоо")}</span><span>▶</span>
             </button>
           )}
           <button type="button" className="cx-secondary" onClick={onLeaderboard}>

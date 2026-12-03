@@ -20,7 +20,7 @@ export function Leaderboard({ t, lang, onClose, onPlay }) {
   const top = rows?.filter((r) => r.rank <= TOP) ?? [];
   const meBelow = rows?.find((r) => r.isMe && r.rank > TOP);
   const pointsLegend = CONTEST_DIFFICULTIES
-    .map((d) => `${t(d.label, d.labelKz, d.labelEn, d.labelKy)} +${d.points}`)
+    .map((d) => `${t(d.label, d.labelKz, d.labelEn, d.labelKy)} ×${d.points}`)
     .join(" · ");
 
   function renderRow(row) {
