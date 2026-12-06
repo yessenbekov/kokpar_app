@@ -379,6 +379,7 @@ export default function App() {
       const xpGain = XP_PARTICIPATION + (playerWon ? XP_WIN : 0);
       const coinsGain = COINS_PARTICIPATION + (playerWon ? COINS_WIN : 0) + dailyBonusCoins;
 
+      if (matchHistoryStore.read().length === 0) track("first_match_finished", { won: playerWon });
       matchHistoryStore.push({
         id: String(Date.now()),
         horseName: currentProfile.ownedHorses.find((h) => h.id === horseId)?.name ?? "",
@@ -450,6 +451,8 @@ export default function App() {
           riderName: currentProfile.riderName,
           difficulty: settingsSnapshot.difficulty ?? "normal",
           goals: event.playerGoals ?? 0,
+        }).then((result) => {
+          if (result?.ok) track("contest_win", { difficulty: settingsSnapshot.difficulty ?? "normal" });
         }).catch((error) => {
           console.warn("contest win save failed", error);
         });

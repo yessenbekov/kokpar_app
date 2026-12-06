@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { track } from "./analytics.js";
 import { newOwnedHorse } from "./playerProfile.js";
 import { playerProfileStore } from "./profileStore.js";
 import { isSupabaseConfigured, supabase } from "./supabaseClient.js";
@@ -458,6 +459,7 @@ export function useSupabaseProfile({ onProfileLoaded } = {}) {
     };
 
     const savedProfile = playerProfileStore.save(newProfile);
+    track("registration", { language: savedProfile.language });
 
     if (supabase) {
       try {
