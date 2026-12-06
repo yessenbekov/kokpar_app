@@ -54,11 +54,15 @@ function loadPixel(id) {
   window.fbq("track", "PageView");
 }
 
+// kokpar.online редиректит на www.kokpar.online — учитываем оба варианта.
+export function isKokparOnlineHost(hostname = typeof window !== "undefined" ? window.location.hostname : "") {
+  return hostname === "kokpar.online" || hostname === "www.kokpar.online";
+}
+
 export function initAnalytics() {
   if (typeof window === "undefined") return;
-  const isKokparOnline = window.location.hostname === "kokpar.online";
   const forced = new URLSearchParams(window.location.search).has("pixel_debug");
-  if (!PIXEL_ID || !(isKokparOnline || forced)) return;
+  if (!PIXEL_ID || !(isKokparOnlineHost() || forced)) return;
   firstTouch = captureFirstTouch();
   loadPixel(PIXEL_ID);
   enabled = true;
