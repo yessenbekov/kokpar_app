@@ -50,6 +50,8 @@ function loadPixel(id) {
   s.parentNode.insertBefore(t,s)}(window, document,'script',
   'https://connect.facebook.net/en_US/fbevents.js');
   /* eslint-enable */
+  // Без автонастройки Meta не шлёт SubscribedButtonClick на каждый клик — только наши события.
+  window.fbq("set", "autoConfig", false, id);
   window.fbq("init", id);
   window.fbq("track", "PageView");
 }
