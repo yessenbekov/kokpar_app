@@ -349,15 +349,13 @@ export function HorseStable({
               <span className={`st4-row-num${active ? " active" : ""}`}>{num}</span>
               <div
                 className="st4-row-thumb"
-                style={{
-                  backgroundImage: horse.thumb ? `url(${horse.thumb})` : undefined,
-                  backgroundSize: "cover",
-                  backgroundPosition: "center 20%",
-                  background: horse.thumb ? undefined : coat.coat,
-                }}
+                style={{ backgroundColor: coat.coat }}
               >
                 {horse.thumb && (
-                  <div className="st4-row-thumb-tint" style={{ background: coat.coat }} />
+                  <div
+                    className="st4-row-thumb-photo"
+                    style={{ backgroundImage: `url(${horse.thumb})` }}
+                  />
                 )}
                 <div className="st4-row-thumb-grad" />
               </div>

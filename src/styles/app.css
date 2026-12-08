@@ -17479,11 +17479,13 @@ body,
   font: 700 30px/1 Oswald, sans-serif;
   color: rgba(255,255,255,.85);
 }
-.st4-row-thumb-tint {
+.st4-row-thumb-photo {
   position: absolute;
   inset: 0;
-  opacity: 0.45;
-  mix-blend-mode: color;
+  background-size: cover;
+  background-position: center 20%;
+  opacity: 0.7;
+  mix-blend-mode: luminosity;
 }
 
 /* Info column */
