@@ -42,7 +42,7 @@ export const HORSE_TYPES = [
     },
     defaultCoatId: "bay",
     palette: { coat: "#9b6030", dark: "#2e1608", muzzle: "#c8834c", marking: "#ecdcc0" },
-    thumb: "./images/horses/argymak.png"
+    thumb: "/images/horses/argymak.png"
   },
   {
     id: "zhuyrik",
@@ -72,7 +72,7 @@ export const HORSE_TYPES = [
     },
     defaultCoatId: "gray",
     palette: { coat: "#b8b0a0", dark: "#5a5650", muzzle: "#d4cec6", marking: "#f4f2ee" },
-    thumb: "./images/horses/argymak.png"
+    thumb: "/images/horses/argymak.png"
   },
   {
     id: "auyr",
@@ -102,7 +102,7 @@ export const HORSE_TYPES = [
     },
     defaultCoatId: "darkbay",
     palette: { coat: "#28180e", dark: "#100a06", muzzle: "#5a3828", marking: "#7a5040" },
-    thumb: "./images/horses/argymak.png"
+    thumb: "/images/horses/argymak.png"
   }
 ];
 
