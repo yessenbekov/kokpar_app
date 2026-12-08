@@ -347,9 +347,17 @@ export function HorseStable({
               onClick={() => { onHorseChange(ownedHorse.id); setShowCard(true); }}
             >
               <span className={`st4-row-num${active ? " active" : ""}`}>{num}</span>
-              <div className="st4-row-thumb" style={{ background: coat.coat }}>
+              <div
+                className="st4-row-thumb"
+                style={{ backgroundColor: coat.coat }}
+              >
+                {horse.thumb && (
+                  <div
+                    className="st4-row-thumb-photo"
+                    style={{ backgroundImage: `url(${horse.thumb})` }}
+                  />
+                )}
                 <div className="st4-row-thumb-grad" />
-                <span className="st4-row-thumb-letter">{ownedHorse.name.slice(0, 1).toUpperCase()}</span>
               </div>
               <div className="st4-row-info">
                 <div className="st4-row-name">{ownedHorse.name.toUpperCase()}</div>

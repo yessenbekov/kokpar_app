@@ -103,6 +103,7 @@ function sanitizeOwnedHorse(value, index = 0) {
     id: safeText(value?.id, `horse-${typeId}-${index + 1}`, 42),
     name: safeText(value?.name, fallbackHorse?.typeId === typeId ? fallbackHorse.name : horseTypeById(typeId).name),
     typeId,
+    coatId: value?.coatId,
     level: Math.max(1, Math.round(safeNumber(value?.level, 1))),
     xp: Math.max(0, Math.round(safeNumber(value?.xp, 0))),
     bond: Math.max(0, Math.round(safeNumber(value?.bond, 0))),
