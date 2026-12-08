@@ -9,6 +9,7 @@ import { Shop } from "./Shop.jsx";
 import { AboutGame } from "./AboutGame.jsx";
 import { EFIR_NEWS } from "../app/efirNews.js";
 import { matchHistoryStore } from "../app/matchHistoryStore.js";
+import { track } from "../app/analytics.js";
 import { fetchMyContestStatus } from "../app/contestStore.js";
 import { Leaderboard } from "./Leaderboard.jsx";
 import { ContestBanner, ContestSheet } from "./ContestSheet.jsx";
@@ -573,7 +574,7 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
                 lang={lang}
                 signedIn={contestSignedIn}
                 status={contestStatus}
-                onOpen={() => setShowContest(true)}
+                onOpen={() => { track("contest_open"); setShowContest(true); }}
               />
 
               {auth.status !== "signed-in" && (
