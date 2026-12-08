@@ -17479,12 +17479,11 @@ body,
   font: 700 30px/1 Oswald, sans-serif;
   color: rgba(255,255,255,.85);
 }
-.st4-row-thumb-horse {
-  position: relative;
-  z-index: 1;
-  font-size: 28px;
-  line-height: 1;
-  filter: drop-shadow(0 1px 3px rgba(0,0,0,.5));
+.st4-row-thumb-tint {
+  position: absolute;
+  inset: 0;
+  opacity: 0.45;
+  mix-blend-mode: color;
 }
 
 /* Info column */
