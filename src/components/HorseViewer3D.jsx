@@ -72,7 +72,10 @@ function applyCoatToModel(model, coatId) {
 export function HorseViewer3D({ coatId, style }) {
   const mountRef = useRef(null);
   const modelRef = useRef(null);
+  const coatIdRef = useRef(coatId);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => { coatIdRef.current = coatId; }, [coatId]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -207,7 +210,7 @@ export function HorseViewer3D({ coatId, style }) {
       scene.add(model);
       modelRef.current = model;
 
-      applyCoatToModel(model, coatId ?? "bay");
+      applyCoatToModel(model, coatIdRef.current ?? "bay");
 
       const horseHeight = size.y;
       const fovRad = camera.fov * (Math.PI / 180);

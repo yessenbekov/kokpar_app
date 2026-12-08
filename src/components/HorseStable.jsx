@@ -349,7 +349,9 @@ export function HorseStable({
               <span className={`st4-row-num${active ? " active" : ""}`}>{num}</span>
               <div className="st4-row-thumb" style={{ background: coat.coat }}>
                 <div className="st4-row-thumb-grad" />
-                <span className="st4-row-thumb-letter">{ownedHorse.name.slice(0, 1).toUpperCase()}</span>
+                <svg className="st4-row-thumb-horse" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                  <path fill="rgba(255,255,255,0.82)" d="M47 10c-1-3-4-5-7-5l-1-3-5 2-1-2-4 2v3c-3 1-5 3-6 6-2 2-3 4-3 6l-2 3v5l-4 13v4h5l2-6 1-3h9l1 3 2 6h5l-2-13c2-2 3-5 3-8l3-1 3-4 2-3 2-1 2-4-5-1z"/>
+                </svg>
               </div>
               <div className="st4-row-info">
                 <div className="st4-row-name">{ownedHorse.name.toUpperCase()}</div>
