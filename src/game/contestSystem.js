@@ -4,11 +4,11 @@ import { TEAM } from "./constants.js";
 const GRAB_RADIUS = 4.2;
 const STEAL_RADIUS = 4.7;
 const DUEL_CLOSE_PICKUP = 2.5;
-export const MAX_GRAB_SPEED = 17.0;
-const CONTEST_RADIUS = 5.4;
-const CONTEST_MIN_SECONDS = 0.55;
-const CONTEST_MAX_SECONDS = 1.55;
-const CONTEST_PROGRESS_RATE = 1.15;
+export const MAX_GRAB_SPEED = 19.0;
+const CONTEST_RADIUS = 3.8;
+const CONTEST_MIN_SECONDS = 0.45;
+const CONTEST_MAX_SECONDS = 1.1;
+const CONTEST_PROGRESS_RATE = 1.45;
 const MOUNTED_CONTEST_RADIUS = 5.2;
 const MOUNTED_CONTEST_MIN_SECONDS = 0.65;
 const MOUNTED_CONTEST_MAX_SECONDS = 2.35;
@@ -121,7 +121,7 @@ export function createContestSystem({
   function contestPowerForTeam(team, candidates) {
     const teamRiders = candidates.filter((rider) => rider.team === team);
     const basePower = teamRiders.reduce((total, rider) => total + contestPowerForRider(rider), 0);
-    const synergyMultiplier = teamRiders.length >= 3 ? 1.2 : teamRiders.length >= 2 ? 1.1 : 1.0;
+    const synergyMultiplier = teamRiders.length >= 3 ? 1.08 : teamRiders.length >= 2 ? 1.04 : 1.0;
     return basePower * synergyMultiplier;
   }
 
