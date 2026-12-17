@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Star, Target, Sword } from "lucide-react";
 import { ShareResult } from "./ShareResult.jsx";
 
@@ -16,6 +16,29 @@ function t(ru, kz, en, ky) {
 
 export function MatchReward({ reward, onRestart, onLobby, riderName = "" }) {
   const [showShare, setShowShare] = useState(false);
+  const [animScore, setAnimScore] = useState({ blue: 0, red: 0 });
+  const [showStats, setShowStats] = useState(false);
+
+  useEffect(() => {
+    if (!reward) return;
+    setAnimScore({ blue: 0, red: 0 });
+    setShowStats(false);
+    const t1 = setTimeout(() => {
+      const steps = 12;
+      let i = 0;
+      const id = setInterval(() => {
+        i++;
+        const p = i / steps;
+        setAnimScore({
+          blue: Math.round(reward.scoreBlue * p),
+          red: Math.round(reward.scoreRed * p),
+        });
+        if (i >= steps) clearInterval(id);
+      }, 60);
+    }, 180);
+    const t2 = setTimeout(() => setShowStats(true), 600);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [reward]);
 
   if (!reward) return null;
 
@@ -35,11 +58,11 @@ export function MatchReward({ reward, onRestart, onLobby, riderName = "" }) {
 
           <div className="mr-score-row">
             <div className={`mr-score-team mr-score-team--blue${teamSide === "blue" ? " mr-score-team--active" : ""}`}>
-              {scoreBlue}
+              {animScore.blue}
             </div>
             <div className="mr-score-sep">{t("vs", "vs", "vs")}</div>
             <div className={`mr-score-team mr-score-team--red${teamSide === "red" ? " mr-score-team--active" : ""}`}>
-              {scoreRed}
+              {animScore.red}
             </div>
           </div>
 
@@ -50,7 +73,7 @@ export function MatchReward({ reward, onRestart, onLobby, riderName = "" }) {
           </div>
         </div>
 
-        <div className="mr-body">
+        <div className="mr-body" style={{ opacity: showStats ? 1 : 0, transform: showStats ? "none" : "translateY(8px)", transition: "opacity 0.35s ease, transform 0.35s ease" }}>
           <div className="mr-stats-panel">
             <div className="mr-stat-item">
               <span className="mr-stat-label"><Target size={13} strokeWidth={2.2} /> {t("Голы", "Голдер", "Goals")}</span>

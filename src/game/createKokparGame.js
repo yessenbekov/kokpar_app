@@ -1,4 +1,8 @@
 import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { COLORS, GOAL_RADIUS, MATCH_SECONDS, TEAM, WORLD, goalFor } from "./constants.js";
 import { createGameAssetPipeline, createKazanModelInstance, createRiderModelInstance, createSerkeModelInstance } from "./assets.js";
 import {
@@ -34,6 +38,13 @@ import { createAISystem } from "./aiSystem.js";
 import { createCameraSystem } from "./cameraSystem.js";
 import { createContestSystem, MAX_GRAB_SPEED } from "./contestSystem.js";
 import { createRiderMovement } from "./riderMovement.js";
+import { createDustSystem } from "./dustParticles.js";
+import {
+  startHoofbeats, updateHoofbeats, stopHoofbeats,
+  playGrabSound, playGoalSound, playTackleSound,
+  startCrowd, setCrowdIntensity, stopCrowd,
+  setMasterVolume, destroyAudio
+} from "./gameAudio.js";
 
 
 const KOKPAR_START = { x: 0, z: -14.5 };
@@ -244,9 +255,30 @@ export function createKokparGame(container, onHudChange, options = {}) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   container.appendChild(renderer.domElement);
 
   const arenaPresentation = createArenaV2(scene, renderer, { preset: options.lightPreset ?? "golden", isMobile });
+
+  // Post-processing: bloom (desktop only to spare mobile battery)
+  let composer = null;
+  if (!isMobile) {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.4, 0.5, 0.75);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+  }
+
+  // Dust particle system
+  const dustSystem = createDustSystem(scene);
+
+  // Audio
+  const sfxVol = (options.sfxVol ?? 78) / 100;
+  setMasterVolume(sfxVol);
+  if (!isMobile) startCrowd(0.4);
 
   if (isMobile) {
     scene.traverse((obj) => {
@@ -434,6 +466,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
   };
   const gamepadPrev = { action: false, bodyCheck: false };
   let gamepadWasActive = false;
+  let lastKokparHolder = null;
   const match = {
     blue: 0,
     red: 0,
@@ -1359,6 +1392,9 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
   function scoreGoal(team) {
     feedback.goal(team);
+    playGoalSound();
+    setCrowdIntensity(1.0);
+    setTimeout(() => setCrowdIntensity(0.5), 3000);
     match[team] += 1;
     match.phase = "goal";
     match.goalPause = GOAL_CELEBRATION_SECONDS;
@@ -2240,6 +2276,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
     const w = container.offsetWidth;
     const h = container.offsetHeight;
     renderer.setSize(w, h, false);
+    if (composer) composer.setSize(w, h);
     camera.aspect = w / Math.max(h, 1);
     camera.updateProjectionMatrix();
   }
@@ -2380,7 +2417,28 @@ export function createKokparGame(container, onHudChange, options = {}) {
     updateStadiumPresentation();
     arenaPresentation.update(dt, time);
     updateCamera(dt);
-    renderer.render(scene, camera);
+
+    // Dust particles
+    dustSystem.update(dt, riders);
+
+    // Audio: serke pickup
+    if (kokpar.holder !== lastKokparHolder) {
+      if (kokpar.holder?.human) playGrabSound();
+      lastKokparHolder = kokpar.holder;
+    }
+
+    // Hoofbeat audio — driven by player speed
+    if (player) {
+      const spd = Math.hypot(player.vx ?? 0, player.vz ?? 0);
+      const ratio = clamp(spd / Math.max(player.maxSpeed, 1), 0, 1);
+      if (ratio > 0.1) startHoofbeats(ratio);
+      else stopHoofbeats();
+      updateHoofbeats(ratio);
+    }
+
+    if (composer) composer.render();
+    else renderer.render(scene, camera);
+
     if (player.rhythmFeedback) {
       player.rhythmFeedbackAge = (player.rhythmFeedbackAge ?? 0) + rawDt;
       if (player.rhythmFeedbackAge > 0.45) player.rhythmFeedback = null;
@@ -2546,6 +2604,9 @@ export function createKokparGame(container, onHudChange, options = {}) {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       feedback.destroy();
+      dustSystem.dispose();
+      destroyAudio();
+      if (composer) composer.dispose();
       disposeObject3D(scene);
       renderer.dispose();
 
