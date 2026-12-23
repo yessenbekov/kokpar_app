@@ -3,7 +3,7 @@ import { TEAM } from "./constants.js";
 
 export const GRAB_RADIUS = 4.2;
 export const STEAL_RADIUS = 4.7;
-export const MAX_GRAB_SPEED = 19.0;
+export const MAX_GRAB_SPEED = 24; // above a full gallop, only a dash is too fast
 export const CONTEST_RADIUS = 3.8;
 const CONTEST_MAX_SECONDS = 1.1; // pushing and lifting together
 export const MOUNTED_CONTEST_MAX_SECONDS = 2.35;
@@ -13,6 +13,10 @@ const REACH_SECONDS = 0.14;
 const REACH_SPEED_SECONDS = 0.3;
 const DUEL_REACH_SECONDS = 1.1; // leaves the opponent time to ride up and fight for the position
 const REACH_DECAY = 3;
+// Snatching it at a gallop: works past an opponent who has not reached the serke yet
+const SNATCH_MIN_SPEED = 7;
+const SNATCH_LEAD = 1.3;
+const APPROACH_RADIUS = 8;
 
 // Fight over a serke on the ground: push the opponent off it, then lean down and lift.
 // In a centre duel both stages are longer, in open play the crowd leaves no time for it.
@@ -229,6 +233,9 @@ export function createContestSystem({
 
     if (stolen && rider.human) match.playerSteals += 1;
     clearContest();
+    const forward = forwardVector(rider);
+    const sideways = -forward.z * (kokpar.x - rider.x) + forward.x * (kokpar.z - rider.z);
+    rider.carrySide = sideways >= 0 ? 1 : -1;
     kokpar.holder = rider;
     kokpar.flightTeam = null;
     kokpar.flightScorer = null;
@@ -450,6 +457,22 @@ export function createContestSystem({
     else updateLooseContest(dt);
   }
 
+  function findSnatcher(blue, red, wanting) {
+    if (match.duelMode) return null;
+    const lead = distance2D(red, kokpar) - distance2D(blue, kokpar);
+    const rider = lead >= 0 ? blue : red;
+    const fast = Math.hypot(rider.vx, rider.vz) >= SNATCH_MIN_SPEED;
+    // Once the hand is on the serke a late opponent no longer stops it
+    const ahead = Math.abs(lead) >= SNATCH_LEAD || (rider.reach ?? 0) >= 0.5;
+    return fast && ahead && wanting.includes(rider) ? rider : null;
+  }
+
+  // The player holds the button on the way to a loose serke: the horse eases off for the lift
+  function isApproachingLooseSerke(rider) {
+    if (kokpar.holder || kokpar.flightTeam || kokpar.contest.active) return false;
+    return distance2D(rider, kokpar) <= APPROACH_RADIUS;
+  }
+
   /** Decides once per frame who picks up a serke that lies free. Riders ask for it through attemptGrab. */
   function updateLoosePickup(dt) {
     const wanting = riders.filter((rider) => rider.wantsSerke);
@@ -462,12 +485,13 @@ export function createContestSystem({
     const near = contestCandidates().filter((rider) => rider.staggerTime <= 0);
     const blue = pickFighter(near, TEAM.blue, wanting);
     const red = pickFighter(near, TEAM.red, wanting);
-    if (blue && red) {
+    const snatcher = blue && red ? findSnatcher(blue, red, wanting) : null;
+    if (blue && red && !snatcher) {
       if (wanting.includes(blue) || wanting.includes(red)) startContest(blue, red);
       return;
     }
 
-    const rider = closestRider(kokpar, wanting);
+    const rider = snatcher ?? closestRider(kokpar, wanting);
     const speed = Math.hypot(rider.vx, rider.vz);
     const reachSeconds = match.duelMode ? DUEL_REACH_SECONDS : REACH_SECONDS;
     rider.reach = (rider.reach ?? 0) + dt / (reachSeconds + REACH_SPEED_SECONDS * clamp(speed / MAX_GRAB_SPEED, 0, 1));
@@ -514,6 +538,7 @@ export function createContestSystem({
     isMountedContestParticipant,
     isContestParticipant,
     isSerkeWithinReach,
+    isApproachingLooseSerke,
     contestCandidates,
     contestPowerForRider,
     attemptGrab,

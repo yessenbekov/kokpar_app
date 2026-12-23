@@ -31,6 +31,7 @@ import {
   createSerkeHighlight,
   updateSerkeLabel
 } from "./visualIndicators.js";
+import { poseRiderRig } from "./riderRig.js";
 import { clamp, distance2D, normalize2D, rotate2D, angleDelta, formatTime, forwardVector } from "./mathUtils.js";
 import { createArenaV2 } from "./arenaV2.js";
 import { createThrowSystem } from "./throwSystem.js";
@@ -88,6 +89,12 @@ const CARRIED_SERKE_HEIGHT = 3.5;
 const MOUNTED_SLOW_MOTION = 0.6;
 const RHYTHM_SECONDS = 0.5;
 const PASS_RADIUS = 7;
+const LEAN_RATE = 11;
+const LEAN_APPROACH_DISTANCE = 6;
+const CARRY_LEAN = 0.16;
+const SERKE_GRIP_HEIGHT = 0.8;
+const SERKE_LIFT_HEIGHT = 0.7;
+const SERKE_LIFT_RATE = 7;
 const PASS_SPEED = 19;
 const PASS_MIN_EXTRA_SPACE = 2;
 const TEAM_LANE_THREAT_RADIUS = 17;
@@ -455,6 +462,10 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
   const carryStrapAxis = new THREE.Vector3(0, 1, 0);
   const carryStrapStart = new THREE.Vector3();
+  const riderReachTarget = new THREE.Vector3();
+  const serkeRestPosition = new THREE.Vector3();
+  const serkeOffset = new THREE.Vector3();
+  let serkeShownHolder = null;
   const carryStrapEnd = new THREE.Vector3();
   const carryStrapDirection = new THREE.Vector3();
   const tugStrapStart = new THREE.Vector3();
@@ -1777,7 +1788,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       const rider = kokpar.holder;
       const forward = forwardVector(rider);
       const side = { x: -forward.z, z: forward.x };
-      const carrySide = rider.team === TEAM.blue ? -1 : 1;
+      const carrySide = carrySideOf(rider);
 
       kokpar.x = rider.x + forward.x * 0.9 + side.x * carrySide * 1.1;
       kokpar.y = CARRIED_SERKE_HEIGHT;
@@ -1898,6 +1909,54 @@ export function createKokparGame(container, onHudChange, options = {}) {
     });
   }
 
+  // The serke stays on the side it was picked up from
+  function carrySideOf(rider) {
+    return rider.carrySide ?? (rider.team === TEAM.blue ? -1 : 1);
+  }
+
+  // How far the rider should lean out of the saddle right now: 0 sitting, 1 hanging down to the ground
+  function targetLean(rider, mountedContest) {
+    const contest = kokpar.contest;
+    if (contest.lifter === rider) return 1;
+    if (contest.active && contest.fighters?.includes(rider)) return 0.22;
+    if (mountedContest && isMountedContestParticipant(rider)) return 0.3 + (rider.tugEffort ?? 0) * 0.15;
+    if (kokpar.holder === rider) {
+      return Math.max(kokpar.throwCharging ? 0 : CARRY_LEAN, clamp((rider.pickupPose ?? 0) * 1.1 - 0.2, 0, 1));
+    }
+    if (kokpar.holder || kokpar.flightTeam || contest.active || rider.staggerTime > 0) return 0;
+
+    // Riding up to a loose serke: go down in advance, so that the hand is there in time
+    const wantsIt = rider.human ? actionHeldForRider(rider) : rider.aiRole === "pickup";
+    if (!wantsIt || (match.duelMode && !match.duelRiders.has(rider))) return 0;
+    const approach = clamp(1 - (distance2D(rider, kokpar) - GRAB_RADIUS) / LEAN_APPROACH_DISTANCE, 0, 1);
+    return Math.max(approach * 0.75, clamp((rider.reach ?? 0) + 0.4, 0, 1) * approach);
+  }
+
+  function updateRiderLean(rider, mountedContest, dt) {
+    const rig = rider.group.userData.riderRig;
+    if (!rig) return;
+
+    const goal = targetLean(rider, mountedContest);
+    const current = rider.leanPose ?? 0;
+    if (kokpar.holder === rider) {
+      rider.leanSide = carrySideOf(rider);
+    } else if (current < 0.12) {
+      const forward = forwardVector(rider);
+      const sideways = -forward.z * (kokpar.x - rider.x) + forward.x * (kokpar.z - rider.z);
+      rider.leanSide = sideways >= 0 ? 1 : -1;
+    }
+    rider.leanPose = current + (goal - current) * (1 - Math.exp(-LEAN_RATE * dt));
+
+    riderReachTarget.copy(kokpar.mesh.position);
+    riderReachTarget.y += SERKE_GRIP_HEIGHT;
+    poseRiderRig(rig, {
+      side: rider.leanSide ?? 1,
+      lean: rider.leanPose,
+      reach: goal > 0 ? clamp(rider.leanPose * 5, 0, 1) : clamp(rider.leanPose * 2, 0, 1),
+      targetWorld: riderReachTarget
+    });
+  }
+
   function syncMeshes(time, dt) {
     const mountedContest = kokpar.contest.active && kokpar.contest.mode === "mounted";
     const contestParticipants =
@@ -1991,10 +2050,9 @@ export function createKokparGame(container, onHudChange, options = {}) {
         hitLean -
         bodyCheckPose * 0.09 +
         contactLean +
-        turnPose * Math.sign(rider.lean || reachSide) * 0.08 +
-        reachSide * pickupPose * 0.30 -
-        reachSide * pullPose * 0.08;
+        turnPose * Math.sign(rider.lean || reachSide) * 0.08;
       rider.group.scale.setScalar(scale);
+      updateRiderLean(rider, mountedContest, dt);
 
       if (horseBody) {
         horseBody.position.y =
@@ -2163,7 +2221,17 @@ export function createKokparGame(container, onHudChange, options = {}) {
     const carriedHeight = kokpar.holder ? CARRIED_SERKE_HEIGHT + Math.sin(time * 8.5) * 0.06 : kokpar.y;
 
     // kokpar.x/z already carry the physics side-offset from the holder (set in update loop)
-    kokpar.mesh.position.set(kokpar.x, carriedHeight, kokpar.z);
+    // When it changes hands the serke travels to the new rider instead of jumping there
+    if (kokpar.holder !== serkeShownHolder) {
+      if (kokpar.holder) serkeOffset.copy(kokpar.mesh.position).sub(serkeRestPosition.set(kokpar.x, carriedHeight, kokpar.z));
+      else serkeOffset.set(0, 0, 0);
+      serkeShownHolder = kokpar.holder;
+    }
+    serkeOffset.multiplyScalar(Math.exp(-SERKE_LIFT_RATE * (dt || 0)));
+    const reaching = kokpar.holder || kokpar.flightTeam
+      ? 0
+      : kokpar.contest.lifter ? kokpar.contest.lift : clamp(Math.max(...riders.map((rider) => rider.reach ?? 0)), 0, 1);
+    kokpar.mesh.position.set(kokpar.x, carriedHeight + reaching * SERKE_LIFT_HEIGHT, kokpar.z).add(serkeOffset);
     kokpar.mesh.rotation.y += (1.2 + Math.hypot(kokpar.vx, kokpar.vz) * (kokpar.holder ? 0.06 : 0.12)) * dt;
     kokpar.mesh.rotation.x = kokpar.holder
       ? -0.2 + Math.sin(time * 6) * 0.08
@@ -2207,7 +2275,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       const holder = kokpar.holder;
       const forward = forwardVector(holder);
       const side = { x: -forward.z, z: forward.x };
-      const carrySide = holder.team === TEAM.blue ? -1 : 1;
+      const carrySide = carrySideOf(holder);
 
       carryStrapStart.set(
         holder.x + forward.x * 0.25 + side.x * carrySide * 0.58,

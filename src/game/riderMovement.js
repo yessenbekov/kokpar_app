@@ -5,6 +5,7 @@ const GAIT_PHASE_MIN_RATE = 1.55;
 const GAIT_PHASE_SPEED_RATE = 0.62;
 const AI_PASS_THREAT_RADIUS = 8.5;
 const PICKUP_POSE_DECAY = 2.4;
+const PICKUP_EASE = 0.78;
 const PULL_POSE_DECAY = 2.8;
 const RIDER_FIELD_EXIT_BUFFER = 10;
 const START_LINE_Z = WORLD.height / 2;
@@ -202,6 +203,7 @@ export function createRiderMovement({
     const moving = inputStrength > 0.05;
     const bodyChecking = contactSystem.isBodyCheckActive(rider);
     const recovering = rider.bodyCheckRecovery > 0;
+    const easingForPickup = actionHeld && contestSystem.isApproachingLooseSerke(rider);
     const sprint =
       moving &&
       actionHeld &&
@@ -210,13 +212,14 @@ export function createRiderMovement({
       !kokpar.throwCharging &&
       !contestSystem.isContestParticipant(rider) &&
       !contestSystem.isSerkeWithinReach(rider) &&
+      !easingForPickup &&
       rider.stamina > 0.08;
     const direction = moving ? cameraRelativeDirection(ax, az) : null;
 
     updateBreakaway(rider, dt);
     applyHorseControl(rider, direction, dt, {
       sprint,
-      urgency: bodyChecking ? 1.08 : recovering ? 0.58 : moving ? 0.38 + inputStrength * 0.68 : 1,
+      urgency: bodyChecking ? 1.08 : recovering ? 0.58 : moving ? (0.38 + inputStrength * 0.68) * (easingForPickup ? PICKUP_EASE : 1) : 1,
       boost: rider.breakawayBoost ?? 1
     });
 

@@ -5,6 +5,7 @@ import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.j
 import { COLORS } from "./constants.js";
 import { coatPresetById } from "./horseTypes.js";
 import { horseTypeById } from "./horseTypes.js";
+import { findRiderRig, rigRiderMesh } from "./riderRig.js";
 import { applyHorseDetails, prepareHorseDetails } from "./horseDetails.js";
 
 const MODEL_MANIFEST_URL = "./models/manifest.json";
@@ -65,6 +66,7 @@ function prepareScene(root) {
 function seatRider(prototype) {
   if (!prototype) return prototype;
   prototype.scene.updateMatrixWorld(true);
+  const staticMeshes = [];
   prototype.scene.traverse((node) => {
     if (!node.isMesh) return;
     if (node.material?.emissiveMap) node.material.emissiveIntensity = 0.35;
@@ -74,19 +76,21 @@ function seatRider(prototype) {
 
     const source = node.geometry.attributes.position;
     const positions = new Float32Array(source.count * 3);
-    const toLocal = node.matrixWorld.clone().invert();
     const vertex = new THREE.Vector3();
     for (let i = 0; i < source.count; i += 1) {
       vertex.fromBufferAttribute(source, i).applyMatrix4(node.matrixWorld);
       const belowHip = 1 - THREE.MathUtils.smoothstep(vertex.y, -0.45, -0.08);
       const fromCenter = THREE.MathUtils.smoothstep(Math.abs(vertex.x), 0.03, 0.22);
       vertex.x += Math.sign(vertex.x) * 0.2 * belowHip * fromCenter;
-      vertex.applyMatrix4(toLocal).toArray(positions, i * 3);
+      vertex.toArray(positions, i * 3);
     }
+    staticMeshes.push(node);
     node.geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     node.geometry.computeBoundingSphere();
     node.geometry.computeBoundingBox();
   });
+  // Vertices are in model space now, so the meshes that replace them need no transform
+  staticMeshes.forEach(rigRiderMesh);
   return prototype;
 }
 
@@ -479,6 +483,7 @@ export function createRiderModelInstance(assetPipeline, rider) {
     riderPart.name = "team-rider";
     applyTransform(riderPart, teamRiderPrototype.descriptor);
     group.add(riderPart);
+    group.userData.riderRig = findRiderRig(riderPart);
 
     const anims = teamRiderPrototype.animations;
     if (anims?.length > 0) {
