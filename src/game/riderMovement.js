@@ -208,7 +208,8 @@ export function createRiderMovement({
       !bodyChecking &&
       !recovering &&
       !kokpar.throwCharging &&
-      !contestSystem.isMountedContestParticipant(rider) &&
+      !contestSystem.isContestParticipant(rider) &&
+      !contestSystem.isSerkeWithinReach(rider) &&
       rider.stamina > 0.08;
     const direction = moving ? cameraRelativeDirection(ax, az) : null;
 
@@ -298,7 +299,9 @@ export function createRiderMovement({
       kokpar.holder &&
       kokpar.holder.team !== rider.team &&
       Math.hypot(rider.x - kokpar.holder.x, rider.z - kokpar.holder.z) < AI_BODY_CHECK_DIST &&
-      Math.hypot(rider.vx, rider.vz) > 3.5
+      Math.hypot(rider.vx, rider.vz) > 3.5 &&
+      !(kokpar.holder.stealProtection > 0) &&
+      !(rider.stealCooldown > 0)
     ) {
       contactSystem.startBodyCheck(rider);
     }
@@ -333,17 +336,18 @@ export function createRiderMovement({
         updateAI(rider, dt, time);
       }
 
-      const inMountedContest =
-        kokpar.contest.active &&
-        kokpar.contest.mode === "mounted" &&
-        (kokpar.contest.holder === rider || kokpar.contest.challenger === rider);
+      const contestSpeedFactor = !contestSystem.isContestParticipant(rider)
+        ? 1
+        : kokpar.contest.mode === "mounted"
+          ? 0.72
+          : 0.4; // horses lean on each other over the serke instead of riding through it
       const checkSpeedFactor = contactSystem.isBodyCheckDriving(rider)
         ? 1.12
         : rider.bodyCheckRecovery > 0
           ? 0.78
           : 1;
       const heldSpeedFactor = kokpar.holder === rider ? rider.carrySpeedMultiplier ?? 0.88 : 1.04;
-      const maxSpeed = rider.maxSpeed * heldSpeedFactor * (rider.human ? (rider.breakawayBoost ?? 1) : 1) * (inMountedContest ? 0.72 : 1) * checkSpeedFactor;
+      const maxSpeed = rider.maxSpeed * heldSpeedFactor * (rider.human ? (rider.breakawayBoost ?? 1) : 1) * contestSpeedFactor * checkSpeedFactor;
       const speed = Math.hypot(rider.vx, rider.vz);
 
       if (speed > maxSpeed) {

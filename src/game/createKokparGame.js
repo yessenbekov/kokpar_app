@@ -37,7 +37,6 @@ import { createThrowSystem } from "./throwSystem.js";
 import { createAISystem } from "./aiSystem.js";
 import { createCameraSystem } from "./cameraSystem.js";
 import {
-  CONTEST_MAX_SECONDS,
   GRAB_RADIUS,
   MAX_GRAB_SPEED,
   MOUNTED_CONTEST_MAX_SECONDS,
@@ -86,8 +85,11 @@ const THROW_AIM_MAX_ANGLE = Math.PI * 0.18;
 const THROW_AIM_RATE = 1.18;
 const LOOSE_SERKE_HEIGHT = 0.72;
 const CARRIED_SERKE_HEIGHT = 3.5;
+const MOUNTED_SLOW_MOTION = 0.6;
+const RHYTHM_SECONDS = 0.5;
 const PASS_RADIUS = 7;
 const PASS_SPEED = 19;
+const PASS_MIN_EXTRA_SPACE = 2;
 const TEAM_LANE_THREAT_RADIUS = 17;
 const TEAM_LANE_THREAT_LOOKAHEAD = 38;
 const CENTER_CIRCLE_RADIUS = 8.5;
@@ -206,10 +208,10 @@ function distanceFromCenter(point) {
 
 export function createKokparGame(container, onHudChange, options = {}) {
   const DIFFICULTY_PRESETS = {
-    easy:   { urgencyScale: 0.70, wanderScale: 1.85, speedScale: 0.87, accelScale: 0.84, bodyCheckDist: 4.5,  throwBase: 0.54, throwStam: 0.12, passRadius: 13 },
-    normal: { urgencyScale: 1.0,  wanderScale: 1.0,  speedScale: 1.0,  accelScale: 1.0,  bodyCheckDist: 6.3,  throwBase: 0.74, throwStam: 0.18, passRadius: 8.5 },
-    hard:   { urgencyScale: 1.18, wanderScale: 0.52, speedScale: 1.10, accelScale: 1.08, bodyCheckDist: 8.2,  throwBase: 0.88, throwStam: 0.22, passRadius: 6.0 },
-    imba:   { urgencyScale: 1.35, wanderScale: 0.28, speedScale: 1.20, accelScale: 1.15, bodyCheckDist: 11.5, throwBase: 0.90, throwStam: 0.26, passRadius: 3.5 }
+    easy:   { urgencyScale: 0.70, wanderScale: 1.85, speedScale: 0.87, accelScale: 0.84, bodyCheckDist: 4.5,  throwBase: 0.54, throwStam: 0.12, passRadius: 13,  tugEffort: 0.3,  stealPause: 1.5 },
+    normal: { urgencyScale: 1.0,  wanderScale: 1.0,  speedScale: 1.0,  accelScale: 1.0,  bodyCheckDist: 6.3,  throwBase: 0.74, throwStam: 0.18, passRadius: 8.5, tugEffort: 0.45, stealPause: 0.8 },
+    hard:   { urgencyScale: 1.18, wanderScale: 0.52, speedScale: 1.10, accelScale: 1.08, bodyCheckDist: 8.2,  throwBase: 0.88, throwStam: 0.22, passRadius: 6.0, tugEffort: 0.54, stealPause: 0.4 },
+    imba:   { urgencyScale: 1.35, wanderScale: 0.28, speedScale: 1.20, accelScale: 1.15, bodyCheckDist: 11.5, throwBase: 0.90, throwStam: 0.26, passRadius: 3.5, tugEffort: 0.64, stealPause: 0.15 }
   };
   const difficultyKey = ["easy", "normal", "hard", "imba"].includes(options.difficulty) ? options.difficulty : "normal";
   const difficulty = DIFFICULTY_PRESETS[difficultyKey];
@@ -377,7 +379,12 @@ export function createKokparGame(container, onHudChange, options = {}) {
       time: 0,
       leader: null,
       holder: null,
-      challenger: null
+      challenger: null,
+      maxSeconds: 1,
+      phase: null, // on the ground: "press" for the position, then "lift"
+      fighters: null,
+      lifter: null,
+      lift: 0
     },
     mesh: createKokparMesh()
   };
@@ -609,18 +616,20 @@ export function createKokparGame(container, onHudChange, options = {}) {
     clearContest,
     resetThrowCharge,
     actionHeldForRider,
-    closestRider
+    isPlayerControlled: (rider) => Boolean(rider.human) || rider === remoteRider,
+    closestRider,
+    aiDifficulty: difficulty
   });
 
   const {
     isMountedContestParticipant,
+    isContestParticipant,
     contestCandidates,
     contestPowerForRider,
-    attemptGrab,
     updateContest,
-    pullSerkeDuringMountedContest,
-    takeKokpar,
-    startContest
+    updateLoosePickup,
+    tugTap,
+    pullSerkeDuringMountedContest
   } = contestSystem;
 
   const riderMovementSystem = createRiderMovement({
@@ -697,7 +706,10 @@ export function createKokparGame(container, onHudChange, options = {}) {
   function contestStatusText() {
     const progress = kokpar.contest.progress;
     const prefix = kokpar.contest.mode === "mounted" ? "Тянут серке" : "Борьба";
-    if (kokpar.contest.mode === "mounted" && isMountedContestParticipant(player)) {
+    if (kokpar.contest.lifter) {
+      return kokpar.contest.lifter === player ? "Поднимаешь серке" : `${kokpar.contest.lifter.name} поднимает`;
+    }
+    if (isContestParticipant(player)) {
       const effort = player.tugEffort ?? 0;
       if (effort > 0.08) return `Тянешь: ${Math.round(effort * 100)}%`;
       return "Жми действие";
@@ -708,6 +720,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
   }
 
   function actionHeldForRider(rider) {
+    if (remoteRider && rider === remoteRider) return remoteRiderInput.action;
     return rider.human && (keys.has(" ") || touchInput.action);
   }
 
@@ -734,12 +747,15 @@ export function createKokparGame(container, onHudChange, options = {}) {
   }
 
   function findPassTarget(rider) {
+    const opponents = riders.filter((r) => r.team !== rider.team);
+    const spaceAround = (r) => Math.min(...opponents.map((opponent) => distance2D(opponent, r)));
+    // Only a teammate with more room than the passer is worth a pass
     let best = null;
-    let bestDist = PASS_RADIUS;
+    let bestSpace = spaceAround(rider) + PASS_MIN_EXTRA_SPACE;
     for (const r of riders) {
-      if (r === rider || r.team !== rider.team) continue;
-      const dist = distance2D(rider, r);
-      if (dist < bestDist) { bestDist = dist; best = r; }
+      if (r === rider || r.team !== rider.team || distance2D(rider, r) > PASS_RADIUS) continue;
+      const space = spaceAround(r);
+      if (space > bestSpace) { bestSpace = space; best = r; }
     }
     return best;
   }
@@ -747,6 +763,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
   function attemptPass(rider) {
     if (match.phase !== "live" || match.over) return false;
     if (kokpar.holder !== rider || kokpar.contest.active) return false;
+    if (match.duelMode) return false; // one on one: the others wait until the serke is carried out
     const target = findPassTarget(rider);
     if (!target) return false;
 
@@ -862,6 +879,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
     const isCountdown = match.phase === "countdown";
     const countdown = Math.max(1, Math.ceil(clamp(match.countdown, 0, ROUND_COUNTDOWN_SECONDS)));
     const mountedContest = isMountedContestParticipant(player);
+    const playerFights = isContestParticipant(player);
+    const contestSeconds = kokpar.contest.mode === "mounted" ? MOUNTED_CONTEST_MAX_SECONDS : kokpar.contest.maxSeconds;
     const contestBalance = mountedContest ? clamp((1 - kokpar.contest.progress) / 2, 0, 1) : 0.5;
     const contestLeadingTeam =
       mountedContest && Math.abs(kokpar.contest.progress) >= 0.08
@@ -876,23 +895,26 @@ export function createKokparGame(container, onHudChange, options = {}) {
       timer: formatTime(match.time),
       stamina: player.stamina,
       throwPower: kokpar.throwCharging ? kokpar.throwCharge : 0,
-      tugPower: mountedContest ? player.tugEffort ?? 0 : 0,
+      tugPower: playerFights ? player.tugEffort ?? 0 : 0,
       mountedContest,
       contestBalance,
       contestLeadingTeam,
-      contestActive: kokpar.contest.active && (
-        mountedContest ||
-        (kokpar.contest.mode !== "mounted" && contestCandidates().some((r) => r.human))
-      ),
+      contestActive: playerFights,
       contestProgress: kokpar.contest.progress,
       contestMode: kokpar.contest.active ? kokpar.contest.mode : null,
-      contestTimeLeft: kokpar.contest.active
-        ? Math.max(0, (kokpar.contest.mode === "mounted" ? MOUNTED_CONTEST_MAX_SECONDS : CONTEST_MAX_SECONDS) - kokpar.contest.time)
+      // Bottom bar: time spent pushing, then how far the serke is lifted
+      contestFill: !kokpar.contest.active
+        ? 0
+        : kokpar.contest.lifter ? kokpar.contest.lift : clamp(kokpar.contest.time / contestSeconds, 0, 1),
+      contestLifter: !kokpar.contest.lifter ? null : kokpar.contest.lifter === player ? "player" : "opponent",
+      // Contest time runs slower than the real clock in a mounted fight, the beat must not
+      contestBeatPhase: playerFights
+        ? ((kokpar.contest.time / (mountedContest ? MOUNTED_SLOW_MOTION : 1)) % RHYTHM_SECONDS) / RHYTHM_SECONDS
         : 0,
-      contestBeatPhase: mountedContest ? (kokpar.contest.time % 0.5) / 0.5 : 0,
-      rhythmFeedback: mountedContest ? (player.rhythmFeedback ?? null) : null,
+      rhythmFeedback: playerFights ? (player.rhythmFeedback ?? null) : null,
       playerTeam: player.team,
       duelMode: match.duelMode,
+      serkeCarriedBy: !kokpar.holder ? null : kokpar.holder.team === player.team ? "own" : "opponent",
       duelPositionLead: (() => {
         if (!match.duelMode || kokpar.holder || kokpar.contest.active) return null;
         const duelArr = Array.from(match.duelRiders);
@@ -1118,36 +1140,32 @@ export function createKokparGame(container, onHudChange, options = {}) {
   }
 
   function processRhythmTap() {
-    if (!isMountedContestParticipant(player)) return;
+    if (!isContestParticipant(player)) return;
     const now = performance.now();
     const lastTap = player.rhythmLastTap ?? 0;
     const interval = lastTap > 0 ? (now - lastTap) / 1000 : 999;
 
-    let burst = 0;
     let quality = "miss";
 
     if (interval >= 0.3 && interval <= 0.7) {
-      burst = 0.38;
       quality = "perfect";
     } else if (interval >= 0.15 && interval <= 0.9) {
-      burst = 0.18;
       quality = "good";
     } else if (interval > 0.9) {
-      burst = 0.12;
       quality = "good";
     }
 
     player.rhythmLastTap = now;
-    player.tugEffort = clamp((player.tugEffort ?? 0) + burst, 0, 1);
+    tugTap(player, quality);
     player.rhythmFeedback = quality;
     player.rhythmFeedbackAge = 0;
   }
 
   function clearContest() {
-    if (kokpar.contest.mode === "mounted" && isMountedContestParticipant(player)) {
+    if (isContestParticipant(player)) {
       keys.delete(" ");
       touchInput.action = false;
-      player.throwCooldown = Math.max(player.throwCooldown ?? 0, 0.55);
+      player.throwCooldown = Math.max(player.throwCooldown ?? 0, 0.6);
     }
     kokpar.contest.active = false;
     kokpar.contest.mode = "loose";
@@ -1156,6 +1174,10 @@ export function createKokparGame(container, onHudChange, options = {}) {
     kokpar.contest.leader = null;
     kokpar.contest.holder = null;
     kokpar.contest.challenger = null;
+    kokpar.contest.phase = null;
+    kokpar.contest.fighters = null;
+    kokpar.contest.lifter = null;
+    kokpar.contest.lift = 0;
     player.rhythmLastTap = 0;
     player.rhythmFeedback = null;
     riders.forEach((rider) => {
@@ -1189,6 +1211,9 @@ export function createKokparGame(container, onHudChange, options = {}) {
       rider.impactReactionTime = 0;
       rider.impactLean = 0;
       rider.protectionCooldown = 0;
+      rider.stealProtection = 0;
+      rider.stealCooldown = 0;
+      rider.reach = 0;
       rider.pickupPose = 0;
       rider.pullPose = 0;
       rider.throwPose = 0;
@@ -1237,6 +1262,9 @@ export function createKokparGame(container, onHudChange, options = {}) {
     rider.impactReactionTime = 0;
     rider.impactLean = 0;
     rider.protectionCooldown = 0;
+    rider.stealProtection = 0;
+    rider.stealCooldown = 0;
+    rider.reach = 0;
     rider.pickupPose = 0;
     rider.pullPose = 0;
     rider.throwPose = 0;
@@ -1738,6 +1766,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
   function updateKokpar(dt) {
     kokpar.looseCooldown = Math.max(0, kokpar.looseCooldown - dt);
 
+    updateLoosePickup(dt);
+
     if (kokpar.contest.active && kokpar.contest.mode !== "mounted") {
       updateContest(dt);
       return;
@@ -1787,6 +1817,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
           kokpar.vy = 0;
           kokpar.vz = 0;
           kokpar.looseCooldown = 0;
+          pt.throwCooldown = Math.max(pt.throwCooldown ?? 0, 1.4); // no instant return passes
+          pt.stealProtection = Math.max(pt.stealProtection ?? 0, 0.6);
           if (pt === player) { feedback.passCatch(); showMessage("Поймал пас!", "", 1.0); }
           return;
         }
@@ -2359,7 +2391,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
     const rawDt = clamp((now - lastFrameTime) / 1000, 0, 0.033);
     if (assetsLoaded) qualityGovernor.sample(now - lastFrameTime);
     const inMountedDuel = isMountedContestParticipant(player);
-    const dt = inMountedDuel ? rawDt * 0.6 : rawDt;
+    const dt = inMountedDuel ? rawDt * MOUNTED_SLOW_MOTION : rawDt;
     const time = now / 1000;
     lastFrameTime = now;
 

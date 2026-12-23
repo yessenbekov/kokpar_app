@@ -131,7 +131,11 @@ export function MatchHud({
         <div className="nh-duel-wrap">
           <div className="nh-duel-label">{t("Жекпе-жек", "Жекпе-жек", "Duel")}</div>
           <div className={`nh-duel-position${hud.duelPositionLead ? ` nh-duel-${hud.duelPositionLead}` : " nh-duel-neutral"}`}>
-            {hud.duelPositionLead === "blue"
+            {hud.serkeCarriedBy === "opponent"
+              ? t("Догони и отбери", "Қуып жетіп, тартып ал", "Catch up and steal")
+              : hud.serkeCarriedBy === "own"
+              ? t("Вывози из круга", "Шеңберден алып шық", "Carry it out of the circle")
+              : hud.duelPositionLead === "blue"
               ? t("Синие в позиции", "Көк орында", "Blue in position")
               : hud.duelPositionLead === "red"
               ? t("Красные в позиции", "Қызыл орында", "Red in position")
@@ -146,7 +150,11 @@ export function MatchHud({
           <div className="nh-contest-label">
             {hud.contestMode === "mounted"
               ? t("Тянут серке", "Серке тартысы", "Tug of serke")
-              : t("Борьба за серке", "Серке үшін күрес", "Contest")}
+              : hud.contestLifter === "player"
+              ? t("Поднимаешь серке!", "Серкені көтеріп жатырсың!", "Lifting the serke!")
+              : hud.contestLifter === "opponent"
+              ? t("Соперник поднимает — тесни!", "Қарсылас көтеріп жатыр — ығыстыр!", "Opponent is lifting — push!")
+              : t("Оттесни соперника", "Қарсыласты ығыстыр", "Push the opponent off")}
           </div>
           <div className="nh-contest-tug">
             <div className="nh-ct-blue" />
@@ -160,31 +168,29 @@ export function MatchHud({
             <div
               className="nh-contest-timer-fill"
               style={{
-                width: `${(1 - (hud.contestTimeLeft ?? 0) / (hud.contestMode === "mounted" ? 2.35 : 1.55)) * 100}%`
+                width: `${(hud.contestFill ?? 0) * 100}%`
               }}
             />
           </div>
-          {hud.contestMode === "mounted" && (
-            <div className="nh-rhythm-row">
-              <div
-                className="nh-rhythm-beat"
-                style={{
-                  opacity: Math.max(0, 1 - (hud.contestBeatPhase ?? 0) * 2.2),
-                  transform: `scale(${1 + (hud.contestBeatPhase ?? 0) * 0.55})`,
-                }}
-              />
-              {hud.rhythmFeedback === "perfect" && (
-                <span className="nh-rhythm-fb nh-rhythm-perfect">
-                  {t("ИДЕАЛЬНО", "КЕРЕМЕТ", "PERFECT")}
-                </span>
-              )}
-              {hud.rhythmFeedback === "good" && (
-                <span className="nh-rhythm-fb nh-rhythm-good">
-                  {t("ХОРОШО", "ЖАҚСЫ", "GOOD")}
-                </span>
-              )}
-            </div>
-          )}
+          <div className="nh-rhythm-row">
+            <div
+              className="nh-rhythm-beat"
+              style={{
+                opacity: Math.max(0, 1 - (hud.contestBeatPhase ?? 0) * 2.2),
+                transform: `scale(${1 + (hud.contestBeatPhase ?? 0) * 0.55})`,
+              }}
+            />
+            {hud.rhythmFeedback === "perfect" && (
+              <span className="nh-rhythm-fb nh-rhythm-perfect">
+                {t("ИДЕАЛЬНО", "КЕРЕМЕТ", "PERFECT")}
+              </span>
+            )}
+            {hud.rhythmFeedback === "good" && (
+              <span className="nh-rhythm-fb nh-rhythm-good">
+                {t("ХОРОШО", "ЖАҚСЫ", "GOOD")}
+              </span>
+            )}
+          </div>
         </div>
       )}
 
@@ -197,8 +203,14 @@ export function MatchHud({
             )}
             <button className={`nh-action-btn nh-action-amber${hud.grabBlocked ? " nh-action-blocked" : ""}`} type="button">
               <span className="nh-action-amber-icon" />
-              {playerHoldsSerke
+              {hud.contestActive
+                ? hud.contestMode === "mounted"
+                  ? t("Тяни в ритм", "Ырғақпен тарт", "Pull in rhythm")
+                  : t("Тесни в ритм", "Ырғақпен ығыстыр", "Push in rhythm")
+                : playerHoldsSerke
                 ? t("Бросить", "Лақтыру", "Throw")
+                : hud.serkeCarriedBy === "opponent"
+                ? t("Отобрать серке", "Серкені тартып алу", "Steal serke")
                 : t("Поднять серке", "Серкені көтеру", "Pick up")}
               <kbd className="nh-action-key">Space</kbd>
             </button>

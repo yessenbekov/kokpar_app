@@ -60,7 +60,9 @@ function makeHints(t) {
       id: "pickup",
       step: "2/3",
       title: t("Подбери серке", "Серкені ал", "Pick up serke"),
-      text: () => t("Подъедь вплотную — серке подберётся сам", "Жақын кел — серке өздігінен алынады", "Ride close — serke is grabbed automatically")
+      text: (touch) => touch
+        ? t("Подъедь вплотную и держи правую кнопку. Соперник рядом — жми её в ритм", "Жақын кел де, оң батырманы ұстап тұр. Қарсылас жақын болса — ырғақпен бас", "Ride close and hold the right button. Opponent nearby — tap it in rhythm")
+        : t("Подъедь вплотную и держи Space. Соперник рядом — жми его в ритм", "Жақын кел де, Space ұстап тұр. Қарсылас жақын болса — ырғақпен бас", "Ride close and hold Space. Opponent nearby — tap it in rhythm")
     },
     {
       id: "throw",

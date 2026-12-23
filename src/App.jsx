@@ -826,6 +826,8 @@ export default function App() {
           bodyCheckCooldown={hud.bodyCheckCooldown}
           bodyCheckReady={hud.bodyCheckReady}
           holdsSerke={hud.carry?.startsWith("Удерживай") || hud.carry?.startsWith("Сила")}
+          contestMode={hud.contestActive ? hud.contestMode : null}
+          opponentHoldsSerke={hud.serkeCarriedBy === "opponent"}
           lang={settings.lang ?? "ru"}
         />
       )}

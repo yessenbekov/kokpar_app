@@ -11,9 +11,18 @@ export function TouchControls({
   bodyCheckCooldown,
   bodyCheckReady,
   holdsSerke,
+  opponentHoldsSerke,
+  contestMode,
   lang
 }) {
   const t = (ru, kz, en) => lang === "kz" ? kz : lang === "en" ? (en ?? ru) : ru;
+  const actionLabel = contestMode
+    ? contestMode === "mounted" ? t("Тяни", "Тарт", "Pull") : t("Тесни", "Ығыстыр", "Push")
+    : holdsSerke
+    ? t("Бросить", "Лақтыру", "Throw")
+    : opponentHoldsSerke
+      ? t("Отобрать", "Тартып алу", "Steal")
+      : t("Поднять", "Көтеру", "Pick up");
   return (
     <section className="touch-controls" aria-label="Сенсорное управление">
       <div
@@ -49,7 +58,7 @@ export function TouchControls({
         <button
           className="touch-btn-serke"
           type="button"
-          aria-label={holdsSerke ? t("Бросить", "Лақтыру", "Throw") : t("Поднять серке", "Серкені көтеру", "Pick up")}
+          aria-label={actionLabel}
           onPointerDown={onActionPress}
           onPointerUp={onActionRelease}
           onPointerCancel={onActionRelease}
@@ -58,7 +67,7 @@ export function TouchControls({
         >
           <span className="touch-btn-serke-diamond" />
           <span className="touch-btn-serke-label">
-            {holdsSerke ? t("Бросить", "Лақтыру", "Throw") : t("Поднять", "Көтеру", "Pick up")}
+            {actionLabel}
           </span>
         </button>
       </div>

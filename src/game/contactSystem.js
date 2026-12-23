@@ -2,8 +2,10 @@ import { TEAM } from "./constants.js";
 import { clamp, distance2D, forwardVector, normalize2D } from "./mathUtils.js";
 
 const TACKLE_DROP_THRESHOLD = 0.94;
-const TACKLE_MOUNTED_CONTEST_THRESHOLD = 0.36;
-const TACKLE_STAGGER_THRESHOLD = 0.4;
+const STEAL_MAX_RELATIVE_SPEED = 13; // faster than this the rider flies past the serke
+const STEAL_HOLDER_START = 0.14;
+const STEAL_STAGGERED_START = -0.12;
+const DROP_PICKUP_COOLDOWN = 0.5;
 const RIDER_COLLISION_RADIUS = 3.6;
 const BODY_CHECK_STAMINA_COST = 0.2;
 const BODY_CHECK_LUNGE_SPEED = 4.8;
@@ -14,7 +16,7 @@ const BODY_CHECK_HIT_RECOVERY_SECONDS = 0.34;
 const IMPACT_REACTION_SECONDS = 0.44;
 const TEAM_GUARD_BLOCK_RADIUS = 8.5;
 const TEAM_GUARD_PUSH = 1.25;
-const TEAM_GUARD_INTERVENTION_COOLDOWN = 0.56;
+const TEAM_GUARD_INTERVENTION_COOLDOWN = 1.1;
 
 export const BODY_CHECK_WINDUP_SECONDS = 0.14;
 export const BODY_CHECK_WINDOW_SECONDS = 0.4;
@@ -94,6 +96,8 @@ export function createContactSystem({
     rider.bodyCheckRecovery = Math.max(0, rider.bodyCheckRecovery - dt);
     rider.impactReactionTime = Math.max(0, rider.impactReactionTime - dt);
     rider.protectionCooldown = Math.max(0, rider.protectionCooldown - dt);
+    rider.stealProtection = Math.max(0, (rider.stealProtection ?? 0) - dt);
+    rider.stealCooldown = Math.max(0, (rider.stealCooldown ?? 0) - dt);
 
     if (rider.bodyCheckWindup > 0) {
       rider.bodyCheckWindup = Math.max(0, rider.bodyCheckWindup - dt);
@@ -121,6 +125,7 @@ export function createContactSystem({
 
     if (!holder || guard === holder || opponent === holder) return;
     if (guard.team !== holder.team || opponent.team === holder.team) return;
+    if (guard.protectionCooldown > 0) return; // one shove per contact, not one per frame
     if (!["guard", "protector", "blocker", "support", "lane_guard", "lane_blocker", "escort"].includes(guard.aiRole)) return;
 
     const opponentDistance = distance2D(opponent, holder);
@@ -151,22 +156,21 @@ export function createContactSystem({
       kokpar.contest.holder === holder &&
       kokpar.contest.challenger === opponent;
 
-    if (!mountedIntervention || guard.protectionCooldown > 0) return;
+    guard.protectionCooldown = TEAM_GUARD_INTERVENTION_COOLDOWN;
+    if (!mountedIntervention) return;
 
     const holderSign = holder.team === TEAM.blue ? 1 : -1;
-    const relief = 0.12 + pressure * 0.13;
+    const relief = 0.05 + pressure * 0.07;
 
     kokpar.contest.progress = clamp(kokpar.contest.progress + holderSign * relief, -1, 1);
-    opponent.tugEffort = Math.max(0, (opponent.tugEffort ?? 0) - 0.46);
-    opponent.grabCooldown = Math.max(opponent.grabCooldown, 0.32);
-    guard.protectionCooldown = TEAM_GUARD_INTERVENTION_COOLDOWN;
+    opponent.tugEffort = Math.max(0, (opponent.tugEffort ?? 0) - 0.15);
     setImpactReaction(guard, -0.34);
     setImpactReaction(opponent, 0.72);
     feedback.impact(relativeSpeed > 8);
     onGuardIntervention?.(guard, opponent, pressure, holder);
   }
 
-  function tackleQuality(tackler, holder, active, impactBonus = 0) {
+  function tackleQuality(tackler, holder, impactBonus = 0) {
     const distance = distance2D(tackler, holder);
     const toHolder = normalize2D(holder.x - tackler.x, holder.z - tackler.z);
     const tacklerForward = forwardVector(tackler);
@@ -179,7 +183,6 @@ export function createContactSystem({
     const toTackler = normalize2D(tackler.x - holder.x, tackler.z - holder.z);
     const sideContact = clamp(Math.abs(holderSide.x * toTackler.x + holderSide.z * toTackler.z), 0, 1);
     const staminaPower = 0.72 + tackler.stamina * 0.28;
-    const activePower = active ? 1 : tackler.aiRole === "tackler" ? 0.9 : 0.74;
     const holderPenalty = holder.staggerTime > 0 ? 0.08 : 0;
     const baseQuality =
       distancePower * 0.2 +
@@ -187,7 +190,7 @@ export function createContactSystem({
       speedPower * 0.22 +
       sideContact * 0.14 +
       staminaPower * 0.1 +
-      activePower * 0.1 +
+      0.1 +
       impactBonus +
       holderPenalty;
     const horsePower = (tackler.tacklePowerMultiplier ?? 1) / (holder.stabilityMultiplier ?? 1);
@@ -221,7 +224,9 @@ export function createContactSystem({
     applyStagger(holder, 0.48 + quality * 0.34, { x: push.x * 3.2, z: push.z * 3.2 });
     applyStagger(tackler, 0.18, { x: -push.x * 1.1, z: -push.z * 1.1 });
     holder.bumpCooldown = 0.88;
-    tackler.grabCooldown = 0.56;
+    // Neither of the two gets it back at once: whoever reacts first wins the pickup
+    holder.grabCooldown = Math.max(holder.grabCooldown, DROP_PICKUP_COOLDOWN + 0.3);
+    tackler.grabCooldown = DROP_PICKUP_COOLDOWN;
     feedback.impact(true);
 
     showMessage(
@@ -236,22 +241,19 @@ export function createContactSystem({
 
     applyStagger(holder, 0.24 + quality * 0.22, { x: push.x * 1.8, z: push.z * 1.8 });
     holder.bumpCooldown = 0.48;
-    tackler.grabCooldown = 0.38;
 
     if (tackler.human || holder.human) {
       feedback.impact();
-      showMessage("Жесткий контакт", "Серке удержан, но всадника шатнуло.", 1.05);
+      showMessage("Жесткий контакт", "Серке удержан, но всадника шатнуло. Самое время тянуть.", 1.05);
     }
   }
 
-  function startMountedContest(holder, challenger, active, quality) {
-    if (kokpar.contest.active && kokpar.contest.mode === "mounted") return;
-
+  function startMountedContest(holder, challenger) {
     const holderSign = holder.team === TEAM.blue ? 1 : -1;
 
     kokpar.contest.active = true;
     kokpar.contest.mode = "mounted";
-    kokpar.contest.progress = holderSign * 0.46;
+    kokpar.contest.progress = holderSign * (holder.staggerTime > 0 ? STEAL_STAGGERED_START : STEAL_HOLDER_START);
     kokpar.contest.time = 0;
     kokpar.contest.leader = holder;
     kokpar.contest.holder = holder;
@@ -259,52 +261,32 @@ export function createContactSystem({
 
     holder.tugEffort = 0;
     challenger.tugEffort = 0;
+    holder.contestEffort = null;
+    challenger.contestEffort = null;
     holder.bumpCooldown = Math.max(holder.bumpCooldown, 0.28);
-    challenger.grabCooldown = active ? 0.18 : 0.34;
     holder.hitFlash = Math.max(holder.hitFlash, 0.45);
     challenger.hitFlash = Math.max(challenger.hitFlash, 0.45);
-
-    if (quality >= TACKLE_STAGGER_THRESHOLD) {
-      const push = normalize2D(holder.x - challenger.x, holder.z - challenger.z);
-      holder.vx += push.x * 0.75;
-      holder.vz += push.z * 0.75;
-      challenger.vx -= push.x * 0.45;
-      challenger.vz -= push.z * 0.45;
-    }
 
     feedback.contest();
     showMessage(
       "Серке тянут!",
       challenger.human || holder.human
-        ? "Удерживай действие, чтобы перетянуть серке. Это тратит выносливость."
-        : `${challenger.name} тянет серке. Нужна борьба, одного удара мало.`,
+        ? "Жми действие в ритм, чтобы перетянуть серке."
+        : `${challenger.name} тянет серке.`,
       1.25
     );
   }
 
-  function resolveTackleAttempt(tackler, active, impactBonus = 0) {
+  /** Grabs at a carried serke. The rider has to come alongside at a similar speed. */
+  function attemptSteal(challenger) {
     const holder = kokpar.holder;
-    if (!holder || holder.team === tackler.team || holder === tackler) return;
-    if (kokpar.contest.active && kokpar.contest.mode === "mounted") return;
+    if (!holder || holder.team === challenger.team || kokpar.contest.active) return false;
+    if (holder.stealProtection > 0 || challenger.stealCooldown > 0 || challenger.staggerTime > 0) return false;
+    if (distance2D(challenger, holder) > stealRadius) return false;
+    if (Math.hypot(challenger.vx - holder.vx, challenger.vz - holder.vz) > STEAL_MAX_RELATIVE_SPEED) return false;
 
-    const quality = tackleQuality(tackler, holder, active, impactBonus);
-
-    if (quality >= TACKLE_DROP_THRESHOLD) {
-      dropKokparFromTackle(holder, tackler, quality);
-      return;
-    }
-
-    if (quality >= TACKLE_MOUNTED_CONTEST_THRESHOLD) {
-      startMountedContest(holder, tackler, active, quality);
-      return;
-    }
-
-    if (quality >= TACKLE_STAGGER_THRESHOLD && holder.bumpCooldown <= 0) {
-      staggerFromTackle(holder, tackler, quality);
-      return;
-    }
-
-    tackler.grabCooldown = active ? 0.32 : 0.5;
+    startMountedContest(holder, challenger);
+    return true;
   }
 
   function resolveBodyCheckImpact(tackler, opponent, relativeSpeed) {
@@ -331,7 +313,12 @@ export function createContactSystem({
 
     if (hitHolder) {
       const speedBonus = clamp((relativeSpeed - 3) / 17, 0, 0.13);
-      resolveTackleAttempt(tackler, true, BODY_CHECK_CONTACT_BONUS + speedBonus);
+      const quality = tackleQuality(tackler, opponent, BODY_CHECK_CONTACT_BONUS + speedBonus);
+      if (quality >= TACKLE_DROP_THRESHOLD && !(opponent.stealProtection > 0)) {
+        dropKokparFromTackle(opponent, tackler, quality);
+      } else {
+        staggerFromTackle(opponent, tackler, quality);
+      }
     } else {
       applyStagger(opponent, 0.2 + impactPower * 0.1, {
         x: push.x * (0.8 + impactPower * 0.55),
@@ -416,23 +403,9 @@ export function createContactSystem({
           }
         }
 
-        let bodyCheckConnected = false;
         if (a.team !== b.team) {
-          if (isBodyCheckDriving(a)) {
-            bodyCheckConnected = resolveBodyCheckImpact(a, b, relativeSpeed);
-          } else if (isBodyCheckDriving(b)) {
-            bodyCheckConnected = resolveBodyCheckImpact(b, a, relativeSpeed);
-          }
-        }
-
-        if (!bodyCheckConnected && kokpar.holder && (kokpar.holder === a || kokpar.holder === b) && a.team !== b.team) {
-          const holder = kokpar.holder;
-          const tackler = holder === a ? b : a;
-
-          if (holder.bumpCooldown <= 0 && tackler.grabCooldown <= 0) {
-            const impactBonus = clamp((relativeSpeed - 4) / 18, 0, 0.18);
-            resolveTackleAttempt(tackler, false, impactBonus);
-          }
+          if (isBodyCheckDriving(a)) resolveBodyCheckImpact(a, b, relativeSpeed);
+          else if (isBodyCheckDriving(b)) resolveBodyCheckImpact(b, a, relativeSpeed);
         }
 
         if (kokpar.holder && a.team !== b.team && a !== kokpar.holder && b !== kokpar.holder) {
@@ -454,7 +427,7 @@ export function createContactSystem({
     isBodyCheckActive,
     isBodyCheckDriving,
     resolveRiderCollisions,
-    resolveTackleAttempt,
+    attemptSteal,
     startBodyCheck,
     updateRiderContactState
   };
