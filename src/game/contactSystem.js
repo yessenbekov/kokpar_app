@@ -1,15 +1,27 @@
 import { TEAM } from "./constants.js";
 import { clamp, distance2D, forwardVector, normalize2D } from "./mathUtils.js";
+import { findHorseContact, pushHorsesApart } from "./horseCollision.js";
 
 const TACKLE_DROP_THRESHOLD = 0.94;
 const STEAL_MAX_RELATIVE_SPEED = 13; // faster than this the rider flies past the serke
 const STEAL_HOLDER_START = 0.14;
 const STEAL_STAGGERED_START = -0.12;
 const DROP_PICKUP_COOLDOWN = 0.5;
-const RIDER_COLLISION_RADIUS = 3.6;
+const TACKLE_USUAL_DISTANCE = 3.5; // horses side by side are closer, which alone does not make a better hit
+const DEFENDER_WEIGHT = 1.3;
+const BODY_CHECK_WEIGHT = 1.4;
+const PRESS_MIN_ALIGNMENT = 0.6;
+const PRESS_HOLD_SECONDS = 0.18;
+const PRESS_HOLDER_DRAG = 0.5; // share of the speed lost per second
+const IMPACT_MIN_SPEED = 5;
+const IMPACT_SPEED_RANGE = 12;
+const IMPACT_COOLDOWN = 0.7;
+const STAGGER_MIN_STRENGTH = 0.4;
+const DASH_AIM_RADIUS = 6.5;
+const DASH_SIDE_BOOST = 2.3;
 const BODY_CHECK_STAMINA_COST = 0.2;
 const BODY_CHECK_LUNGE_SPEED = 4.8;
-const BODY_CHECK_CONTACT_BONUS = 0.22;
+const BODY_CHECK_CONTACT_BONUS = 0.08;
 const BODY_CHECK_PUSH = 2.45;
 const BODY_CHECK_MISS_RECOVERY_SECONDS = 0.2;
 const BODY_CHECK_HIT_RECOVERY_SECONDS = 0.34;
@@ -58,18 +70,42 @@ export function createContactSystem({
     return { windup, drive, recovery, impact };
   }
 
-  function launchBodyCheck(rider) {
+  // The dash goes into an opponent ahead or alongside, preferably the one with the serke
+  function dashDirection(rider) {
     const forward = forwardVector(rider);
+    let best = null;
+    let bestScore = DASH_AIM_RADIUS;
+    riders.forEach((other) => {
+      if (other.team === rider.team) return;
+      const distance = distance2D(rider, other) || 1;
+      const ahead = ((other.x - rider.x) * forward.x + (other.z - rider.z) * forward.z) / distance;
+      if (distance > DASH_AIM_RADIUS || ahead < -0.35) return;
+      const score = distance - (kokpar.holder === other ? 3 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = other;
+      }
+    });
+    if (!best) return { ...forward, sideways: 0 };
+
+    const aim = normalize2D(best.x - rider.x, best.z - rider.z);
+    const sideways = Math.abs(-forward.z * aim.x + forward.x * aim.z);
+    return { ...aim, sideways };
+  }
+
+  function launchBodyCheck(rider) {
+    const direction = dashDirection(rider);
     const speed = Math.hypot(rider.vx, rider.vz);
     const lunge =
       BODY_CHECK_LUNGE_SPEED *
       (rider.bodyCheckLungeMultiplier ?? 1) *
-      (0.76 + clamp(speed / rider.maxSpeed, 0, 1) * 0.24);
+      (0.76 + clamp(speed / rider.maxSpeed, 0, 1) * 0.24) *
+      (1 + direction.sideways * (DASH_SIDE_BOOST - 1));
 
     rider.bodyCheckTime = BODY_CHECK_WINDOW_SECONDS;
     rider.hitFlash = Math.max(rider.hitFlash, 0.28);
-    rider.vx += forward.x * lunge;
-    rider.vz += forward.z * lunge;
+    rider.vx += direction.x * lunge;
+    rider.vz += direction.z * lunge;
   }
 
   function startBodyCheck(rider) {
@@ -95,6 +131,7 @@ export function createContactSystem({
     rider.bodyCheckCooldown = Math.max(0, rider.bodyCheckCooldown - dt);
     rider.bodyCheckRecovery = Math.max(0, rider.bodyCheckRecovery - dt);
     rider.impactReactionTime = Math.max(0, rider.impactReactionTime - dt);
+    rider.pressTime = Math.max(0, (rider.pressTime ?? 0) - dt);
     rider.protectionCooldown = Math.max(0, rider.protectionCooldown - dt);
     rider.stealProtection = Math.max(0, (rider.stealProtection ?? 0) - dt);
     rider.stealCooldown = Math.max(0, (rider.stealCooldown ?? 0) - dt);
@@ -171,7 +208,7 @@ export function createContactSystem({
   }
 
   function tackleQuality(tackler, holder, impactBonus = 0) {
-    const distance = distance2D(tackler, holder);
+    const distance = Math.max(distance2D(tackler, holder), TACKLE_USUAL_DISTANCE);
     const toHolder = normalize2D(holder.x - tackler.x, holder.z - tackler.z);
     const tacklerForward = forwardVector(tackler);
     const holderForward = forwardVector(holder);
@@ -289,12 +326,9 @@ export function createContactSystem({
     return true;
   }
 
-  function resolveBodyCheckImpact(tackler, opponent, relativeSpeed) {
+  function resolveBodyCheckImpact(tackler, opponent, relativeSpeed, push) {
     if (tackler.team === opponent.team || !isBodyCheckDriving(tackler)) return false;
 
-    const push = normalize2D(opponent.x - tackler.x, opponent.z - tackler.z);
-    const tacklerSide = { x: -Math.sin(tackler.rotation), z: Math.cos(tackler.rotation) };
-    const leanSign = Math.sign(push.x * tacklerSide.x + push.z * tacklerSide.z) || 1;
     const impactPower = clamp((0.72 + relativeSpeed / 20) * (tackler.bodyCheckPowerMultiplier ?? 1), 0.62, 1.46);
     const hitHolder = kokpar.holder === opponent;
 
@@ -302,8 +336,8 @@ export function createContactSystem({
     tackler.bodyCheckRecovery = BODY_CHECK_HIT_RECOVERY_SECONDS;
     tackler.hitFlash = Math.max(tackler.hitFlash, 0.8);
     opponent.hitFlash = Math.max(opponent.hitFlash, 0.9);
-    setImpactReaction(tackler, -leanSign * 0.45);
-    setImpactReaction(opponent, leanSign);
+    setImpactReaction(tackler, sideOf(tackler, push.x, push.z) * 0.45); // leans into the hit
+    setImpactReaction(opponent, sideOf(opponent, push.x, push.z));
     opponent.vx += push.x * BODY_CHECK_PUSH * impactPower;
     opponent.vz += push.z * BODY_CHECK_PUSH * impactPower;
     tackler.vx -= push.x * 0.55;
@@ -339,73 +373,78 @@ export function createContactSystem({
     return true;
   }
 
-  function resolveRiderCollisions() {
+  // A rider defending against the serke carrier sets the horse firmly, a dash puts its whole weight in
+  function pushWeight(rider, other) {
+    const defending = kokpar.holder === other && rider.team !== other.team && rider.staggerTime <= 0;
+    return (
+      Math.sqrt(rider.stabilityMultiplier ?? 1) *
+      (defending ? DEFENDER_WEIGHT : 1) *
+      (isBodyCheckDriving(rider) ? BODY_CHECK_WEIGHT : 1)
+    );
+  }
+
+  function sideOf(rider, x, z) {
+    const forward = forwardVector(rider);
+    return Math.sign(-forward.z * x + forward.x * z) || 1;
+  }
+
+  // Shoulder to shoulder at the same pace: both lean in, the carrier is slowed and led off the line
+  function pressSideBySide(a, b, contact, dt) {
+    if (contact.alignment < PRESS_MIN_ALIGNMENT || contact.flankA < 0.5 || contact.flankB < 0.5) return;
+
+    a.pressLean = sideOf(a, contact.nx, contact.nz);
+    b.pressLean = sideOf(b, -contact.nx, -contact.nz);
+    a.pressTime = PRESS_HOLD_SECONDS;
+    b.pressTime = PRESS_HOLD_SECONDS;
+
+    const holder = kokpar.holder;
+    if (holder !== a && holder !== b) return;
+    const drag = Math.exp(-PRESS_HOLDER_DRAG * dt);
+    holder.vx *= drag;
+    holder.vz *= drag;
+  }
+
+  // How hard a collision without a dash was; a hit on the flank hurts, nose to nose both just stop
+  function resolveCollisionImpact(a, b, contact) {
+    if (contact.approachSpeed < IMPACT_MIN_SPEED) return;
+    if (isBodyCheckDriving(a) || isBodyCheckDriving(b)) return; // the dash has its own impact
+
+    const power = clamp((contact.approachSpeed - IMPACT_MIN_SPEED) / IMPACT_SPEED_RANGE, 0, 1);
+    const hurtA = shake(a, b, power * (0.3 + contact.flankA * 0.7), -contact.nx, -contact.nz);
+    const hurtB = shake(b, a, power * (0.3 + contact.flankB * 0.7), contact.nx, contact.nz);
+    if ((hurtA || hurtB) && (a.human || b.human || kokpar.holder === a || kokpar.holder === b)) {
+      feedback.impact(power > 0.6);
+    }
+  }
+
+  function shake(rider, other, hit, pushX, pushZ) {
+    if (rider.bumpCooldown > 0) return false;
+
+    const strength = clamp(hit * pushWeight(other, rider) / pushWeight(rider, other), 0, 1);
+    rider.bumpCooldown = IMPACT_COOLDOWN;
+    setImpactReaction(rider, sideOf(rider, pushX, pushZ) * (0.3 + strength * 0.7));
+    if (strength > STAGGER_MIN_STRENGTH) applyStagger(rider, 0.12 + strength * 0.3);
+    return true;
+  }
+
+  function resolveRiderCollisions(dt = 1 / 60) {
     for (let i = 0; i < riders.length; i += 1) {
       for (let j = i + 1; j < riders.length; j += 1) {
         const a = riders[i];
         const b = riders[j];
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const distance = Math.hypot(dx, dz) || 1;
+        const contact = findHorseContact(a, b);
+        if (!contact) continue;
+
         const relativeSpeed = Math.hypot(a.vx - b.vx, a.vz - b.vz);
-
-        if (distance >= RIDER_COLLISION_RADIUS) continue;
-
-        const penetration = RIDER_COLLISION_RADIUS - distance;
-        const nx = dx / distance;
-        const nz = dz / distance;
-        const relativeNormalSpeed = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
-        const approachSpeed = Math.max(0, -relativeNormalSpeed);
-        const isDuelClash = match.duelMode && a.team !== b.team &&
-          match.duelRiders.has(a) && match.duelRiders.has(b);
-        const duelScale = isDuelClash ? 1.9 : 1.0;
-        const push = penetration * 0.34 * duelScale;
-        const impulse = clamp(penetration * 0.62 + approachSpeed * 0.12, 0.24, 1.45) * duelScale;
-
-        a.x -= nx * push;
-        a.z -= nz * push;
-        b.x += nx * push;
-        b.z += nz * push;
-        a.vx -= nx * impulse;
-        a.vz -= nz * impulse;
-        b.vx += nx * impulse;
-        b.vz += nz * impulse;
-        a.vx *= 0.992;
-        a.vz *= 0.992;
-        b.vx *= 0.992;
-        b.vz *= 0.992;
-
-        if (isDuelClash) {
-          // Боком: when horses run in the same direction side-by-side,
-          // apply sustained lateral body-press (not just a bounce)
-          const speedA = Math.hypot(a.vx, a.vz);
-          const speedB = Math.hypot(b.vx, b.vz);
-          if (speedA > 1.5 && speedB > 1.5) {
-            const velDot = (a.vx * b.vx + a.vz * b.vz) / (speedA * speedB);
-            if (velDot > 0.3) {
-              // Sustained lateral press proportional to alignment and penetration
-              const sidePress = penetration * velDot * 1.1;
-              a.vx -= nx * sidePress;
-              a.vz -= nz * sidePress;
-              b.vx += nx * sidePress;
-              b.vz += nz * sidePress;
-              // Forward drag: pressing bodies slow each other slightly
-              const fwdA = a.vx * (b.vx / speedB) + a.vz * (b.vz / speedB);
-              const fwdB = b.vx * (a.vx / speedA) + b.vz * (a.vz / speedA);
-              a.vx -= (b.vx / speedB) * fwdA * 0.06 * velDot;
-              a.vz -= (b.vz / speedB) * fwdA * 0.06 * velDot;
-              b.vx -= (a.vx / speedA) * fwdB * 0.06 * velDot;
-              b.vz -= (a.vz / speedA) * fwdB * 0.06 * velDot;
-              // Visual feedback
-              a.hitFlash = Math.max(a.hitFlash ?? 0, 0.2 + velDot * 0.15);
-              b.hitFlash = Math.max(b.hitFlash ?? 0, 0.2 + velDot * 0.15);
-            }
-          }
+        pushHorsesApart(a, b, contact, pushWeight(a, b), pushWeight(b, a));
+        if (a.team !== b.team) {
+          pressSideBySide(a, b, contact, dt);
+          resolveCollisionImpact(a, b, contact);
         }
 
         if (a.team !== b.team) {
-          if (isBodyCheckDriving(a)) resolveBodyCheckImpact(a, b, relativeSpeed);
-          else if (isBodyCheckDriving(b)) resolveBodyCheckImpact(b, a, relativeSpeed);
+          if (isBodyCheckDriving(a)) resolveBodyCheckImpact(a, b, relativeSpeed, { x: contact.nx, z: contact.nz });
+          else if (isBodyCheckDriving(b)) resolveBodyCheckImpact(b, a, relativeSpeed, { x: -contact.nx, z: -contact.nz });
         }
 
         if (kokpar.holder && a.team !== b.team && a !== kokpar.holder && b !== kokpar.holder) {

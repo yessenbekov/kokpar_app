@@ -7,6 +7,8 @@ const AI_PASS_THREAT_RADIUS = 8.5;
 const PICKUP_POSE_DECAY = 2.4;
 const PICKUP_EASE = 0.78;
 const THROW_WINDUP_SECONDS = 0.35;
+const STAGGER_BRAKE = 0.4;
+const DASH_GRIP = 0.25;
 const PULL_POSE_DECAY = 2.8;
 const RIDER_FIELD_EXIT_BUFFER = 10;
 const START_LINE_Z = WORLD.height / 2;
@@ -102,13 +104,14 @@ export function createRiderMovement({
     const sprintBoost = sprint ? 1.06 : 1;
     const boost = options.boost ?? 1;
     const turnSpeedPenalty = 1 - sharpTurnAssist * (0.26 + speedRatio * 0.16);
-    const targetSpeed = hasDirection
+    const targetSpeed = hasDirection && !options.turnOnly
       ? rider.maxSpeed * carrySlowdown * sprintBoost * boost * clamp(urgency, 0.45, 1.06) * turnSpeedPenalty
       : 0;
     const speedDelta = targetSpeed - forwardSpeed;
-    const power = speedDelta >= 0 ? rider.acceleration : rider.brakePower * (1 + sharpTurnAssist * 0.5);
+    const power = speedDelta >= 0 ? rider.acceleration : rider.brakePower * (1 + sharpTurnAssist * 0.5) * (options.brake ?? 1);
     const forwardChange = clamp(speedDelta, -power * dt, power * dt);
-    const grip = clamp((rider.lateralGrip + sharpTurnAssist * (rider.human ? 4.5 : 3.2)) * dt, 0, 0.88);
+    const grip = clamp((rider.lateralGrip + sharpTurnAssist * (rider.human ? 4.5 : 3.2)) * dt, 0, 0.88) *
+      (contactSystem.isBodyCheckDriving(rider) ? DASH_GRIP : 1); // a dash may go sideways
     const surfaceDrag =
       Math.pow(hasDirection ? 0.992 : 0.965, dt * 60) *
       Math.pow(0.976, sharpTurnAssist * dt * 60);
@@ -221,7 +224,8 @@ export function createRiderMovement({
       !contestSystem.isSerkeWithinReach(rider) &&
       !easingForPickup &&
       rider.stamina > 0.08;
-    const direction = moving ? cameraRelativeDirection(ax, az) : null;
+    // A dash without steering keeps going straight instead of braking
+    const direction = moving ? cameraRelativeDirection(ax, az) : bodyChecking ? forwardVector(rider) : null;
 
     updateBreakaway(rider, dt);
     applyHorseControl(rider, direction, dt, {
@@ -321,7 +325,14 @@ export function createRiderMovement({
       contactSystem.startBodyCheck(rider);
     }
 
-    applyHorseControl(rider, direction, dt, { urgency: plan.urgency * pacing });
+    // In position to block: stand across the way instead of facing the carrier
+    if (plan.blockFacing && targetDistance < plan.closeRadius) {
+      const facing = plan.blockFacing;
+      const sign = Math.cos(rider.rotation) * facing.x + Math.sin(rider.rotation) * facing.z >= 0 ? 1 : -1;
+      applyHorseControl(rider, { x: facing.x * sign, z: facing.z * sign }, dt, { turnOnly: true });
+    } else {
+      applyHorseControl(rider, direction, dt, { urgency: plan.urgency * pacing });
+    }
     if (!contactSystem.isBodyCheckActive(rider)) contestSystem.attemptGrab(rider, false);
   }
 
@@ -342,7 +353,7 @@ export function createRiderMovement({
         rider.vx = 0;
         rider.vz = 0;
       } else if (rider.staggerTime > 0) {
-        applyHorseControl(rider, null, dt);
+        applyHorseControl(rider, null, dt, { brake: STAGGER_BRAKE }); // stumbles on rather than stopping dead
       } else if (rider.human) {
         updateHuman(rider, dt);
       } else if (remoteRider && rider === remoteRider) {

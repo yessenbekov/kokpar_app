@@ -86,6 +86,9 @@ const CARRY_LEAN = 0.16;
 const CLAMP = { forward: 0.85, side: 0.96, height: 3.75, tilt: -0.95, thickness: 0.62 };
 const CLAMP_RATE = 5;
 const HOLD_REACH = 0.9;
+const IMPACT_ROLL = 0.24;
+const PRESS_ROLL = 0.1;
+const CONTACT_ROLL_RATE = 14;
 const { lerp } = THREE.MathUtils;
 const PLAYER_ARROW_HEIGHT = 8.4;
 const KAZAN_REST_HEIGHT = 1.4;
@@ -2060,9 +2063,10 @@ export function createKokparGame(container, onHudChange, options = {}) {
       const bodyCheckState = contactSystem.bodyCheckPose(rider);
       const bodyCheckPose = Math.max(bodyCheckState.drive, bodyCheckState.windup * 0.7);
       const bodyCheckRecoveryPose = Math.max(bodyCheckState.recovery, bodyCheckState.impact);
-      const scale = (rider.bumpCooldown > 0 ? 1.08 : 1) + rider.hitFlash * 0.04 + bodyCheckState.impact * 0.025;
-      const hitLean = rider.hitFlash > 0 ? Math.sin(time * 36 + rider.aiPhase) * rider.hitFlash * 0.1 : 0;
-      const contactLean = (rider.impactLean ?? 0) * bodyCheckState.impact * 0.2;
+      // Pushed over by a hit and back again, or leaning on the horse alongside
+      const impactRoll = (rider.impactLean ?? 0) * Math.sin(bodyCheckState.impact * Math.PI) * IMPACT_ROLL;
+      const pressRoll = rider.pressTime > 0 ? (rider.pressLean ?? 0) * PRESS_ROLL : 0;
+      rider.contactRoll = lerp(rider.contactRoll ?? 0, impactRoll + pressRoll, 1 - Math.exp(-CONTACT_ROLL_RATE * (dt || 0)));
       const stride = gaitPhase + rider.aiPhase * 0.12;
       const legs = rider.group.userData.legs ?? [];
       const horseBody = rider.group.userData.body;
@@ -2086,14 +2090,11 @@ export function createKokparGame(container, onHudChange, options = {}) {
       rider.group.position.set(rider.x, Math.max(0, bob), rider.z);
       rider.group.rotation.order = 'YXZ';
       rider.group.rotation.y = -rider.rotation;
-      rider.group.rotation.x = 0;
+      rider.group.rotation.x = rider.contactRoll;
       rider.group.rotation.z =
-        (rider.lean ?? 0) +
-        hitLean -
+        (rider.lean ?? 0) -
         bodyCheckPose * 0.09 +
-        contactLean +
         turnPose * Math.sign(rider.lean || reachSide) * 0.08;
-      rider.group.scale.setScalar(scale);
       updateRiderLean(rider, mountedContest, dt);
 
       if (horseBody) {
@@ -2549,7 +2550,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
         updateThrowCharge(dt);
 
         updateRiderMovement(dt, time);
-        contactSystem.resolveRiderCollisions();
+        contactSystem.resolveRiderCollisions(dt);
         updateKokpar(dt);
       }
     } else {
