@@ -82,6 +82,7 @@ const PASS_RADIUS = 7;
 const LEAN_RATE = 11;
 const LEAN_APPROACH_DISTANCE = 6;
 const CARRY_LEAN = 0.16;
+const PLAYER_ARROW_HEIGHT = 8.4;
 const KAZAN_REST_HEIGHT = 1.4;
 const WINDUP_BACK = 1.5;
 const WINDUP_UP = 1.5;
@@ -1600,19 +1601,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
   function riderRoleMarkerState(rider, inContest) {
     const tugEffort = rider.tugEffort ?? 0;
 
-    // Player's own horse always shows a white marker regardless of game state
-    if (rider.human) {
-      if (kokpar.holder === rider) {
-        return { visible: true, color: "#ffffff", core: "#ffe080", opacity: 0.97, scale: 1.28 + tugEffort * 0.18, height: 5.6 };
-      }
-      if (inContest) {
-        return { visible: true, color: "#ffffff", core: "#aaddff", opacity: 0.92, scale: 1.12 + tugEffort * 0.18, height: 5.5 };
-      }
-      if (contactSystem.isBodyCheckActive(rider)) {
-        return { visible: true, color: "#ffffff", core: "#f0c347", opacity: 0.92, scale: 1.18, height: 5.5 };
-      }
-      return { visible: true, color: "#ffffff", core: "#aaddff", opacity: 0.72, scale: 0.92, height: 5.6 };
-    }
+    // The player has an arrow of their own overhead
+    if (rider.human) return { visible: false };
 
     if (contactSystem.isBodyCheckActive(rider)) {
       return {
@@ -2206,14 +2196,13 @@ export function createKokparGame(container, onHudChange, options = {}) {
       }
 
       if (rider.arrowMarker) {
-        const bob = Math.sin(time * 3.2) * 0.18;
+        const bob = Math.sin(time * 3.2) * 0.14;
         rider.arrowMarker.visible = true;
-        rider.arrowMarker.position.set(rider.x, 5.6 + bob, rider.z);
+        rider.arrowMarker.position.set(rider.x, PLAYER_ARROW_HEIGHT + bob, rider.z);
         rider.arrowMarker.quaternion.copy(camera.quaternion);
-        const opacity = 0.82 + Math.sin(time * 3.2) * 0.12;
-        rider.arrowMarker.userData.parts.forEach((m) => {
-          m.material.opacity = opacity;
-        });
+        // Grows with distance to stay readable from the far cameras
+        rider.arrowMarker.scale.setScalar(clamp(camera.position.distanceTo(rider.arrowMarker.position) / 43, 0.6, 1.25));
+        rider.arrowMarker.userData.fill.material.color.set(kokpar.holder === rider ? "#ffc928" : "#ffffff");
       }
     });
 
