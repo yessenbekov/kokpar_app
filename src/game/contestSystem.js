@@ -59,7 +59,7 @@ const STEAL_PROTECTION = 1.4;
 const HOLD_PROTECTION = 1.2;
 const LOSER_STEAL_COOLDOWN = 1.8;
 const PLAYER_THROW_DELAY = 0.6;
-const CARRIED_SERKE_HEIGHT = 1.78;
+const CARRIED_SERKE_HEIGHT = 3.5;
 
 export function createContestSystem({
   kokpar,

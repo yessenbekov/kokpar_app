@@ -12,7 +12,11 @@ const JOINTS = {
   armL: { at: [-0.16, 0.5, -0.26], parent: "chest" },
   foreL: { at: [-0.3, 0.24, -0.14], parent: "armL" },
   armR: { at: [0.16, 0.5, -0.26], parent: "chest" },
-  foreR: { at: [0.3, 0.24, -0.14], parent: "armR" }
+  foreR: { at: [0.3, 0.24, -0.14], parent: "armR" },
+  thighL: { at: [-0.15, -0.27, -0.2], parent: "hips" },
+  shinL: { at: [-0.48, -0.47, 0.18], parent: "thighL" },
+  thighR: { at: [0.15, -0.27, -0.2], parent: "hips" },
+  shinR: { at: [0.48, -0.47, 0.18], parent: "thighR" }
 };
 const JOINT_NAMES = Object.keys(JOINTS);
 const HAND = [0.2, 0.22, 0.36]; // mirrored for the left hand
@@ -21,6 +25,7 @@ const BONE_PREFIX = "rider_rig_";
 // How far each part turns at a full reach, radians
 const LEAN = { hips: 0.6, spine: 0.62, chest: 0.6, head: -0.55 };
 const SWING = { spine: 0.24, chest: 0.26, twist: -0.32 };
+const LEG_CLAMP = { thigh: 0.52, shin: 0.32 };
 const HIPS_OUT = 0.27;
 const HIPS_DOWN = 0.34;
 const ARM_STRETCH = 0.2;
@@ -36,7 +41,10 @@ function boneWeights(x, y, z) {
     ? 0
     : Math.max(smoothstep(Math.abs(x), 0.12, 0.19), smoothstep(z, -0.02, 0.08) * smoothstep(Math.abs(x), 0.02, 0.06));
   const fore = smoothstep(z, -0.2, -0.04) * (1 - smoothstep(y, 0.3, 0.42));
+  const leg = (1 - smoothstep(y, -0.3, -0.14)) * smoothstep(Math.abs(x), 0.1, 0.28);
+  const shin = 1 - smoothstep(y, -0.6, -0.42);
   const body = 1 - arm;
+  const hips = body * (1 - head) * (1 - chest) * (1 - spine);
 
   return [
     [`fore${side}`, arm * fore],
@@ -44,7 +52,9 @@ function boneWeights(x, y, z) {
     ["head", body * head],
     ["chest", body * (1 - head) * chest],
     ["spine", body * (1 - head) * (1 - chest) * spine],
-    ["hips", body * (1 - head) * (1 - chest) * (1 - spine)]
+    [`thigh${side}`, hips * leg * (1 - shin)],
+    [`shin${side}`, hips * leg * shin],
+    ["hips", hips * (1 - leg)]
   ].sort((a, b) => b[1] - a[1]).slice(0, 4);
 }
 
@@ -127,8 +137,9 @@ function aimArm(rig, suffix, targetWorld, amount) {
  * side: 1 leans to the rider's right, -1 to the left. lean: 0 sitting, 1 hanging down to the ground.
  * swing: -1 drawn back before a throw, 1 thrown forward after it.
  * reach: how much the hand on that side follows targetWorld.
+ * legClamp: how much the leg on that side is wrapped over the serke, pressing it to the horse.
  */
-export function poseRiderRig(rig, { side, lean, reach, swing = 0, targetWorld }) {
+export function poseRiderRig(rig, { side, lean, reach, swing = 0, legClamp = 0, targetWorld }) {
   const amount = clamp(lean, 0, 1);
   const turnSide = side * amount;
   const hips = JOINTS.hips.at;
@@ -144,4 +155,10 @@ export function poseRiderRig(rig, { side, lean, reach, swing = 0, targetWorld })
   const near = side > 0 ? "L" : "R";
   aimArm(rig, near, targetWorld, clamp(reach, 0, 1));
   aimArm(rig, near === "L" ? "R" : "L", targetWorld, 0);
+
+  ["L", "R"].forEach((suffix) => {
+    const grip = suffix === near ? side * legClamp : 0;
+    rig[`thigh${suffix}`].rotation.z = -grip * LEG_CLAMP.thigh;
+    rig[`shin${suffix}`].rotation.z = grip * LEG_CLAMP.shin;
+  });
 }

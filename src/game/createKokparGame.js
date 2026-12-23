@@ -82,6 +82,11 @@ const PASS_RADIUS = 7;
 const LEAN_RATE = 11;
 const LEAN_APPROACH_DISTANCE = 6;
 const CARRY_LEAN = 0.16;
+// Carried serke: laid along the horse's side under the rider's leg
+const CLAMP = { forward: 0.85, side: 0.96, height: 3.75, tilt: -0.95, thickness: 0.62 };
+const CLAMP_RATE = 5;
+const HOLD_REACH = 0.9;
+const { lerp } = THREE.MathUtils;
 const PLAYER_ARROW_HEIGHT = 8.4;
 const KAZAN_REST_HEIGHT = 1.4;
 const WINDUP_BACK = 1.5;
@@ -1219,6 +1224,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       rider.pullPose = 0;
       rider.throwPose = 0;
       rider.throwWindup = 0;
+      rider.serkeClamp = 0;
       rider.tugEffort = 0;
       rider.rotation = Math.atan2(KOKPAR_START.z - rider.z, KOKPAR_START.x - rider.x);
       rider.grabCooldown = 0.8;
@@ -1270,6 +1276,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
     rider.pullPose = 0;
     rider.throwPose = 0;
     rider.throwWindup = 0;
+    rider.serkeClamp = 0;
     rider.tugEffort = 0;
     rider.rotation = Math.atan2(target.z - rider.z, target.x - rider.x);
     rider.grabCooldown = 0.8;
@@ -1775,11 +1782,15 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
       // Swung back and up before a throw
       const windup = rider.throwWindup ?? 0;
-      const carryForward = 0.9 - windup * WINDUP_BACK;
+      const pulledAt = kokpar.contest.active && kokpar.contest.mode === "mounted";
+      rider.serkeClamp = approachClamp(rider.serkeClamp, pulledAt ? 0 : 1, dt);
+      const clamped = serkeClampOf(rider);
+      const carryForward = lerp(0.9 - windup * WINDUP_BACK, CLAMP.forward, clamped);
+      const carryOut = carrySide * lerp(1.1, CLAMP.side, clamped);
 
-      kokpar.x = rider.x + forward.x * carryForward + side.x * carrySide * 1.1;
-      kokpar.y = CARRIED_SERKE_HEIGHT + windup * WINDUP_UP;
-      kokpar.z = rider.z + forward.z * carryForward + side.z * carrySide * 1.1;
+      kokpar.x = rider.x + forward.x * carryForward + side.x * carryOut;
+      kokpar.y = lerp(CARRIED_SERKE_HEIGHT + windup * WINDUP_UP, CLAMP.height, clamped);
+      kokpar.z = rider.z + forward.z * carryForward + side.z * carryOut;
       kokpar.vx = rider.vx;
       kokpar.vy = 0;
       kokpar.vz = rider.vz;
@@ -1905,6 +1916,15 @@ export function createKokparGame(container, onHudChange, options = {}) {
     return rider.carrySide ?? (rider.team === TEAM.blue ? -1 : 1);
   }
 
+  function approachClamp(current = 0, goal, dt) {
+    return current + (goal - current) * (1 - Math.exp(-CLAMP_RATE * dt));
+  }
+
+  // How firmly the serke sits under the holder's leg; a throw draws it out
+  function serkeClampOf(rider) {
+    return (rider.serkeClamp ?? 0) * (1 - (rider.throwWindup ?? 0));
+  }
+
   // How far the rider should lean out of the saddle right now: 0 sitting, 1 hanging down to the ground
   function targetLean(rider, mountedContest) {
     const contest = kokpar.contest;
@@ -1912,7 +1932,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
     if (contest.active && contest.fighters?.includes(rider)) return 0.22;
     if (mountedContest && isMountedContestParticipant(rider)) return 0.3 + (rider.tugEffort ?? 0) * 0.15;
     if (kokpar.holder === rider) {
-      return Math.max(CARRY_LEAN, clamp((rider.pickupPose ?? 0) * 1.1 - 0.2, 0, 1));
+      return Math.max(CARRY_LEAN * (1 - serkeClampOf(rider)), clamp((rider.pickupPose ?? 0) * 1.1 - 0.2, 0, 1));
     }
     if (kokpar.holder || kokpar.flightTeam || contest.active || rider.staggerTime > 0) return 0;
 
@@ -1938,17 +1958,48 @@ export function createKokparGame(container, onHudChange, options = {}) {
     }
     rider.leanPose = current + (goal - current) * (1 - Math.exp(-LEAN_RATE * dt));
 
-    riderReachTarget.copy(kokpar.mesh.position);
-    riderReachTarget.y += SERKE_GRIP_HEIGHT;
     const holding = kokpar.holder === rider;
+    riderReachTarget.set(0, SERKE_GRIP_HEIGHT, 0);
+    if (holding) riderReachTarget.applyEuler(kokpar.mesh.rotation);
+    riderReachTarget.add(kokpar.mesh.position);
+    if (!holding) rider.serkeClamp = approachClamp(rider.serkeClamp, 0, dt);
     const followThrough = holding ? 0 : clamp(rider.throwPose ?? 0, 0, 1);
     poseRiderRig(rig, {
       side: rider.leanSide ?? 1,
       lean: rider.leanPose,
-      reach: Math.max(clamp(rider.leanPose * (goal > 0 ? 5 : 2), 0, 1), followThrough, holding ? rider.throwWindup ?? 0 : 0),
+      reach: Math.max(clamp(rider.leanPose * (goal > 0 ? 5 : 2), 0, 1), followThrough, holding ? HOLD_REACH : 0),
+      legClamp: serkeClampOf(rider),
       swing: followThrough - (holding ? rider.throwWindup ?? 0 : 0),
       targetWorld: riderReachTarget
     });
+  }
+
+  function poseSerke(time, dt) {
+    const { mesh, holder } = kokpar;
+    mesh.rotation.order = "YXZ"; // heading first, so that the tilt stays along the horse's side
+
+    if (holder) {
+      const clamped = serkeClampOf(holder);
+      const loosely = 1 - clamped;
+      const follow = 1 - Math.exp(-SERKE_LIFT_RATE * dt);
+      const heading = -holder.rotation;
+      mesh.rotation.y += angleDelta(heading, mesh.rotation.y) * follow;
+      mesh.rotation.x += angleDelta(loosely * (-0.2 + Math.sin(time * 6) * 0.08), mesh.rotation.x) * follow;
+      mesh.rotation.z += angleDelta(clamped * CLAMP.tilt + loosely * Math.sin(time * 7.5) * 0.16, mesh.rotation.z) * follow;
+      // Mirrored on the left, so that the leg fits over it the same way on both sides
+      mesh.scale.set(1.1, 1.1, 1.1 * lerp(1, CLAMP.thickness, clamped) * carrySideOf(holder));
+      return;
+    }
+
+    mesh.rotation.y += (1.2 + Math.hypot(kokpar.vx, kokpar.vz) * 0.12) * dt;
+    if (kokpar.flightTeam) {
+      mesh.rotation.x += 0.12;
+      mesh.rotation.z += 0.18;
+    } else {
+      mesh.rotation.x = 0;
+      mesh.rotation.z = 0;
+    }
+    mesh.scale.setScalar(kokpar.flightTeam ? 1.06 : 1);
   }
 
   function syncMeshes(time, dt) {
@@ -2208,7 +2259,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
     updateBodyCheckImpactMarker(time);
 
-    const carriedHeight = kokpar.holder ? kokpar.y + Math.sin(time * 8.5) * 0.06 : kokpar.y;
+    const carriedHeight = kokpar.holder ? kokpar.y + Math.sin(time * 8.5) * 0.06 * (1 - serkeClampOf(kokpar.holder)) : kokpar.y;
 
     // kokpar.x/z already carry the physics side-offset from the holder (set in update loop)
     // When it changes hands the serke travels to the new rider instead of jumping there
@@ -2222,18 +2273,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       ? 0
       : kokpar.contest.lifter ? kokpar.contest.lift : clamp(Math.max(...riders.map((rider) => rider.reach ?? 0)), 0, 1);
     kokpar.mesh.position.set(kokpar.x, carriedHeight + reaching * SERKE_LIFT_HEIGHT, kokpar.z).add(serkeOffset);
-    kokpar.mesh.rotation.y += (1.2 + Math.hypot(kokpar.vx, kokpar.vz) * (kokpar.holder ? 0.06 : 0.12)) * dt;
-    kokpar.mesh.rotation.x = kokpar.holder
-      ? -0.2 + Math.sin(time * 6) * 0.08
-      : kokpar.flightTeam
-        ? kokpar.mesh.rotation.x + 0.12
-        : 0;
-    kokpar.mesh.rotation.z = kokpar.holder
-      ? Math.sin(time * 7.5) * 0.16
-      : kokpar.flightTeam
-        ? kokpar.mesh.rotation.z + 0.18
-        : 0;
-    kokpar.mesh.scale.setScalar(kokpar.holder ? 1.1 : kokpar.flightTeam ? 1.06 : 1);
+    poseSerke(time, dt);
 
     // Glow: bright pulse when loose, dim when opponent holds, off when player holds
     {
