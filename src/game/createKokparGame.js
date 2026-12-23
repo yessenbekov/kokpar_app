@@ -706,8 +706,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
   const assetsReadyPromise = assetPipeline.readyPromise.then(() => {
     if (isDestroyed) return;
 
-    riders.forEach((rider) => {
-      const modelGroup = createRiderModelInstance(assetPipeline, rider);
+    riders.forEach((rider, index) => {
+      const modelGroup = createRiderModelInstance(assetPipeline, rider, index + 1);
       if (modelGroup) setRiderGroup(rider, modelGroup);
     });
 

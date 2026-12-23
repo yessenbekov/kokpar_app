@@ -5,6 +5,7 @@ import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.j
 import { COLORS } from "./constants.js";
 import { coatPresetById } from "./horseTypes.js";
 import { horseTypeById } from "./horseTypes.js";
+import { dressRider, tuckOldHelmet } from "./riderKit.js";
 import { findRiderRig, rigRiderMesh } from "./riderRig.js";
 import { applyHorseDetails, prepareHorseDetails } from "./horseDetails.js";
 
@@ -82,6 +83,7 @@ function seatRider(prototype) {
       const belowHip = 1 - THREE.MathUtils.smoothstep(vertex.y, -0.45, -0.08);
       const fromCenter = THREE.MathUtils.smoothstep(Math.abs(vertex.x), 0.03, 0.22);
       vertex.x += Math.sign(vertex.x) * 0.2 * belowHip * fromCenter;
+      tuckOldHelmet(vertex);
       vertex.toArray(positions, i * 3);
     }
     staticMeshes.push(node);
@@ -360,7 +362,7 @@ export function createGameAssetPipeline() {
   return pipeline;
 }
 
-export function createRiderModelInstance(assetPipeline, rider) {
+export function createRiderModelInstance(assetPipeline, rider, number = 1) {
   const { horse, rider: riderPrototype, riderHorse, riderBlue, riderRed } = assetPipeline.prototypes;
   const teamRiderPrototype = rider.team === "blue" ? riderBlue : riderRed;
   if (!riderHorse && !horse && !riderPrototype && !teamRiderPrototype) return null;
@@ -484,6 +486,7 @@ export function createRiderModelInstance(assetPipeline, rider) {
     applyTransform(riderPart, teamRiderPrototype.descriptor);
     group.add(riderPart);
     group.userData.riderRig = findRiderRig(riderPart);
+    if (group.userData.riderRig) dressRider(riderPart, group.userData.riderRig, { team: rider.team, number });
 
     const anims = teamRiderPrototype.animations;
     if (anims?.length > 0) {
