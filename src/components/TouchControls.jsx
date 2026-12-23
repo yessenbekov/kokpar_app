@@ -13,11 +13,14 @@ export function TouchControls({
   holdsSerke,
   opponentHoldsSerke,
   contestMode,
+  throwState,
   lang
 }) {
   const t = (ru, kz, en) => lang === "kz" ? kz : lang === "en" ? (en ?? ru) : ru;
   const actionLabel = contestMode
     ? contestMode === "mounted" ? t("Тяни", "Тарт", "Pull") : t("Тесни", "Ығыстыр", "Push")
+    : throwState
+    ? throwState === "ready" ? t("Отпускай!", "Жібер!", "Release!") : t("Целься…", "Көзде…", "Aim…")
     : holdsSerke
     ? t("Бросить", "Лақтыру", "Throw")
     : opponentHoldsSerke

@@ -207,6 +207,10 @@ export function MatchHud({
                 ? hud.contestMode === "mounted"
                   ? t("Тяни в ритм", "Ырғақпен тарт", "Pull in rhythm")
                   : t("Тесни в ритм", "Ырғақпен ығыстыр", "Push in rhythm")
+                : hud.throwPower > 0
+                ? hud.throwOnTarget
+                  ? t("Отпускай!", "Жібер!", "Release!")
+                  : t("Целься…", "Көзде…", "Aim…")
                 : playerHoldsSerke
                 ? t("Бросить", "Лақтыру", "Throw")
                 : hud.serkeCarriedBy === "opponent"

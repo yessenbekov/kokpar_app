@@ -6,6 +6,7 @@ const GAIT_PHASE_SPEED_RATE = 0.62;
 const AI_PASS_THREAT_RADIUS = 8.5;
 const PICKUP_POSE_DECAY = 2.4;
 const PICKUP_EASE = 0.78;
+const THROW_WINDUP_SECONDS = 0.35;
 const PULL_POSE_DECAY = 2.8;
 const RIDER_FIELD_EXIT_BUFFER = 10;
 const START_LINE_Z = WORLD.height / 2;
@@ -121,6 +122,12 @@ export function createRiderMovement({
   }
 
   function updateRiderThrowPose(rider, dt) {
+    const winding =
+      kokpar.holder === rider &&
+      !kokpar.contest.active &&
+      (rider.aiThrowing || (rider.human && kokpar.throwCharging) || (rider === remoteRider && getRemoteRiderInput?.().throwCharge > 0));
+    rider.throwWindup = clamp((rider.throwWindup ?? 0) + (winding ? dt / THROW_WINDUP_SECONDS : -dt * 5), 0, 1);
+
     const current = rider.throwPose ?? 0;
     const target = kokpar.throwCharging && kokpar.holder === rider ? 0.58 + kokpar.throwCharge * 0.46 : 0;
 
@@ -263,9 +270,14 @@ export function createRiderMovement({
     const plan = chooseAITarget(rider);
     const target = plan.target;
     rider.aiRole = plan.role;
+    rider.aiThrowing = false;
 
     if (kokpar.holder === rider) {
-      if (canThrowAtTarget(rider) && attemptThrow(rider, false, AI_THROW_BASE + rider.stamina * AI_THROW_STAM)) return;
+      // A visible swing first: it gives the defenders a moment to react
+      rider.aiThrowing = canThrowAtTarget(rider) && rider.throwCooldown <= 0;
+      if (rider.aiThrowing && rider.throwWindup >= 1 && attemptThrow(rider, false, AI_THROW_BASE + rider.stamina * AI_THROW_STAM)) {
+        return;
+      }
 
       if (attemptPass && rider.throwCooldown <= 0) {
         const isUnderThreat = riders.some(

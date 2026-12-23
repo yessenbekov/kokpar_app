@@ -20,6 +20,7 @@ const BONE_PREFIX = "rider_rig_";
 
 // How far each part turns at a full reach, radians
 const LEAN = { hips: 0.6, spine: 0.62, chest: 0.6, head: -0.55 };
+const SWING = { spine: 0.24, chest: 0.26, twist: -0.32 };
 const HIPS_OUT = 0.27;
 const HIPS_DOWN = 0.34;
 const ARM_STRETCH = 0.2;
@@ -124,17 +125,18 @@ function aimArm(rig, suffix, targetWorld, amount) {
 
 /**
  * side: 1 leans to the rider's right, -1 to the left. lean: 0 sitting, 1 hanging down to the ground.
+ * swing: -1 drawn back before a throw, 1 thrown forward after it.
  * reach: how much the hand on that side follows targetWorld.
  */
-export function poseRiderRig(rig, { side, lean, reach, targetWorld }) {
+export function poseRiderRig(rig, { side, lean, reach, swing = 0, targetWorld }) {
   const amount = clamp(lean, 0, 1);
   const turnSide = side * amount;
   const hips = JOINTS.hips.at;
 
   rig.hips.position.set(hips[0] - turnSide * HIPS_OUT, hips[1] - amount * HIPS_DOWN, hips[2]);
   rig.hips.rotation.z = turnSide * LEAN.hips;
-  rig.spine.rotation.set(amount * 0.12, 0, turnSide * LEAN.spine);
-  rig.chest.rotation.set(amount * 0.12, 0, turnSide * LEAN.chest);
+  rig.spine.rotation.set(amount * 0.12 + swing * SWING.spine, -side * swing * SWING.twist, turnSide * LEAN.spine);
+  rig.chest.rotation.set(amount * 0.12 + swing * SWING.chest, -side * swing * SWING.twist, turnSide * LEAN.chest);
   rig.head.rotation.z = turnSide * LEAN.head;
   rig.hips.updateWorldMatrix(true, true);
 

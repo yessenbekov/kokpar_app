@@ -34,7 +34,7 @@ import {
 import { poseRiderRig } from "./riderRig.js";
 import { clamp, distance2D, normalize2D, rotate2D, angleDelta, formatTime, forwardVector } from "./mathUtils.js";
 import { createArenaV2 } from "./arenaV2.js";
-import { createThrowSystem } from "./throwSystem.js";
+import { THROW_PREVIEW_STEPS, THROW_READY_EXTRA_RADIUS, bounceOffKazan, createThrowSystem, stepFlight } from "./throwSystem.js";
 import { createAISystem } from "./aiSystem.js";
 import { createCameraSystem } from "./cameraSystem.js";
 import {
@@ -74,16 +74,6 @@ const GAIT_PHASE_MIN_RATE = 1.55;
 const GAIT_PHASE_SPEED_RATE = 0.62;
 const PICKUP_POSE_DECAY = 2.4;
 const PULL_POSE_DECAY = 2.8;
-const THROW_READY_EXTRA_RADIUS = 8.5;
-const THROW_HINT_EXTRA_RADIUS = 16;
-const THROW_MIN_SPEED = 12;
-const THROW_MAX_SPEED = 24;
-const THROW_CHARGE_SECONDS = 0.92;
-const THROW_GRAVITY = 14;
-const THROW_PREVIEW_STEPS = 22;
-const THROW_PREVIEW_STEP_SECONDS = 0.075;
-const THROW_AIM_MAX_ANGLE = Math.PI * 0.18;
-const THROW_AIM_RATE = 1.18;
 const LOOSE_SERKE_HEIGHT = 0.72;
 const CARRIED_SERKE_HEIGHT = 3.5;
 const MOUNTED_SLOW_MOTION = 0.6;
@@ -92,6 +82,10 @@ const PASS_RADIUS = 7;
 const LEAN_RATE = 11;
 const LEAN_APPROACH_DISTANCE = 6;
 const CARRY_LEAN = 0.16;
+const KAZAN_REST_HEIGHT = 1.4;
+const WINDUP_BACK = 1.5;
+const WINDUP_UP = 1.5;
+const KAZANS = [goalFor(TEAM.blue), goalFor(TEAM.red)];
 const SERKE_GRIP_HEIGHT = 0.8;
 const SERKE_LIFT_HEIGHT = 0.7;
 const SERKE_LIFT_RATE = 7;
@@ -211,6 +205,16 @@ function isOutsideField(point, margin = 0) {
 
 function distanceFromCenter(point) {
   return Math.hypot(point.x - CENTER_MARK.x, point.z - CENTER_MARK.z);
+}
+
+function createDotTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 32;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#ffffff";
+  context.arc(16, 16, 14, 0, Math.PI * 2);
+  context.fill();
+  return new THREE.CanvasTexture(canvas);
 }
 
 export function createKokparGame(container, onHudChange, options = {}) {
@@ -333,7 +337,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
   }
 
   const remoteRider = isOnline && !isOnlineGuest && !isSpectator ? (riders.find(r => r.team !== player.team) ?? null) : null;
-  let remoteRiderInput = { x: 0, z: 0, action: false };
+  let remoteRiderInput = { x: 0, z: 0, action: false, throwCharge: 0 };
   function getRemoteRiderInput() { return remoteRiderInput; }
 
   function setRiderGroup(rider, nextGroup) {
@@ -377,7 +381,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
     lastThrowHuman: false,
     throwCharging: false,
     throwCharge: 0,
-    throwAimOffset: 0,
+    throwOnTarget: false,
     looseCooldown: 0,
     contest: {
       active: false,
@@ -445,16 +449,17 @@ export function createKokparGame(container, onHudChange, options = {}) {
   const throwPreviewPositions = new Float32Array((THROW_PREVIEW_STEPS + 2) * 3);
   const throwPreviewGeometry = new THREE.BufferGeometry();
   throwPreviewGeometry.setAttribute("position", new THREE.BufferAttribute(throwPreviewPositions, 3));
-  const throwPreviewLine = new THREE.Line(
+  const throwPreviewLine = new THREE.Points(
     throwPreviewGeometry,
-    new THREE.LineBasicMaterial({ color: "#f7e7b8", transparent: true, opacity: 0.82, depthWrite: false })
+    new THREE.PointsMaterial({ color: "#ffffff", size: 0.75, map: createDotTexture(), transparent: true, depthWrite: false, toneMapped: false })
   );
+  throwPreviewLine.frustumCulled = false; // the points move every frame, the cached bounds do not
   throwPreviewLine.visible = false;
   scene.add(throwPreviewLine);
 
   const throwLandingMarker = new THREE.Mesh(
-    new THREE.TorusGeometry(1.15, 0.075, 8, 40),
-    new THREE.MeshBasicMaterial({ color: "#f7e7b8", transparent: true, opacity: 0.86, depthWrite: false })
+    new THREE.TorusGeometry(1.3, 0.24, 8, 40),
+    new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, depthTest: false, depthWrite: false, toneMapped: false })
   );
   throwLandingMarker.rotation.x = Math.PI / 2;
   throwLandingMarker.visible = false;
@@ -567,18 +572,14 @@ export function createKokparGame(container, onHudChange, options = {}) {
     kokpar,
     match,
     player,
-    keys,
-    touchInput,
-    scoreRadius,
+    riders,
     scoringGoalFor,
-    goalDistanceFor,
     goalType: gameSettings.goalType,
     targetName,
     throwPreviewLine,
     throwPreviewGeometry,
     throwPreviewPositions,
     throwLandingMarker,
-    throwPointScores,
     clearContest,
     showMessage,
     feedback
@@ -802,19 +803,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
     return true;
   }
 
-  function throwPointScores(team, x, y, z, flightTime) {
-    if (!team || flightTime < 0.1) return false;
-
-    const target = scoringGoalFor(team);
-    const distance = Math.hypot(x - target.x, z - target.z);
-    const targetRadius = gameSettings.goalType === "kazan" ? scoreRadius * 0.78 : scoreRadius;
-    const heightOk = gameSettings.goalType === "kazan"
-      ? y >= 0.35 && y <= 2.65
-      : y <= 1.65;
-
-    return distance <= targetRadius && heightOk;
-  }
-
   function carryStatusText() {
     if (match.phase === "goal") return match.goalTeam === TEAM.blue ? "Гол синих" : "Гол красных";
     if (kokpar.contest.active) return contestStatusText();
@@ -905,6 +893,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       red: match.red,
       timer: formatTime(match.time),
       stamina: player.stamina,
+      throwOnTarget: kokpar.throwCharging && kokpar.throwOnTarget,
       throwPower: kokpar.throwCharging ? kokpar.throwCharge : 0,
       tugPower: playerFights ? player.tugEffort ?? 0 : 0,
       mountedContest,
@@ -1228,6 +1217,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       rider.pickupPose = 0;
       rider.pullPose = 0;
       rider.throwPose = 0;
+      rider.throwWindup = 0;
       rider.tugEffort = 0;
       rider.rotation = Math.atan2(KOKPAR_START.z - rider.z, KOKPAR_START.x - rider.x);
       rider.grabCooldown = 0.8;
@@ -1247,7 +1237,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
     kokpar.lastThrowHuman = false;
     kokpar.throwCharging = false;
     kokpar.throwCharge = 0;
-    kokpar.throwAimOffset = 0;
     kokpar.looseCooldown = 0.8;
     bodyCheckImpact.until = 0;
     bodyCheckImpactMarker.visible = false;
@@ -1279,6 +1268,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
     rider.pickupPose = 0;
     rider.pullPose = 0;
     rider.throwPose = 0;
+    rider.throwWindup = 0;
     rider.tugEffort = 0;
     rider.rotation = Math.atan2(target.z - rider.z, target.x - rider.x);
     rider.grabCooldown = 0.8;
@@ -1383,7 +1373,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
       kokpar.lastThrowHuman = false;
       kokpar.throwCharging = false;
       kokpar.throwCharge = 0;
-      kokpar.throwAimOffset = 0;
       kokpar.looseCooldown = 0.5;
       clearContest();
       beginCountdown("Серке за пределами поля", "Серке возвращён в центр.");
@@ -1425,7 +1414,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
     kokpar.lastThrowHuman = false;
     kokpar.throwCharging = false;
     kokpar.throwCharge = 0;
-    kokpar.throwAimOffset = 0;
     kokpar.looseCooldown = 0.8;
     clearContest();
 
@@ -1451,9 +1439,14 @@ export function createKokparGame(container, onHudChange, options = {}) {
     });
 
     const target = scoringGoalFor(team);
-    kokpar.x = clamp(kokpar.x, target.x - scoreRadius * 0.5, target.x + scoreRadius * 0.5);
-    kokpar.z = clamp(kokpar.z, target.z - scoreRadius * 0.5, target.z + scoreRadius * 0.5);
-    kokpar.y = gameSettings.goalType === "kazan" ? clamp(kokpar.y, 0.95, 1.65) : LOOSE_SERKE_HEIGHT;
+    // Comes to rest inside, sliding there from where it went in
+    const restRadius = scoreRadius * 0.5;
+    const offset = distance2D(kokpar, target);
+    const pullIn = offset > restRadius ? restRadius / offset : 1;
+    kokpar.x = target.x + (kokpar.x - target.x) * pullIn;
+    kokpar.z = target.z + (kokpar.z - target.z) * pullIn;
+    kokpar.y = gameSettings.goalType === "kazan" ? KAZAN_REST_HEIGHT : LOOSE_SERKE_HEIGHT;
+    serkeOffset.copy(kokpar.mesh.position).sub(serkeRestPosition.set(kokpar.x, kokpar.y, kokpar.z));
     kokpar.vx = 0;
     kokpar.vy = 0;
     kokpar.vz = 0;
@@ -1790,9 +1783,13 @@ export function createKokparGame(container, onHudChange, options = {}) {
       const side = { x: -forward.z, z: forward.x };
       const carrySide = carrySideOf(rider);
 
-      kokpar.x = rider.x + forward.x * 0.9 + side.x * carrySide * 1.1;
-      kokpar.y = CARRIED_SERKE_HEIGHT;
-      kokpar.z = rider.z + forward.z * 0.9 + side.z * carrySide * 1.1;
+      // Swung back and up before a throw
+      const windup = rider.throwWindup ?? 0;
+      const carryForward = 0.9 - windup * WINDUP_BACK;
+
+      kokpar.x = rider.x + forward.x * carryForward + side.x * carrySide * 1.1;
+      kokpar.y = CARRIED_SERKE_HEIGHT + windup * WINDUP_UP;
+      kokpar.z = rider.z + forward.z * carryForward + side.z * carrySide * 1.1;
       kokpar.vx = rider.vx;
       kokpar.vy = 0;
       kokpar.vz = rider.vz;
@@ -1836,16 +1833,14 @@ export function createKokparGame(container, onHudChange, options = {}) {
       }
 
       kokpar.flightTime += dt;
-      kokpar.vy -= THROW_GRAVITY * dt;
-      kokpar.x += kokpar.vx * dt;
-      kokpar.y += kokpar.vy * dt;
-      kokpar.z += kokpar.vz * dt;
-      kokpar.vx *= Math.pow(0.988, dt * 60);
-      kokpar.vz *= Math.pow(0.988, dt * 60);
+      stepFlight(kokpar, dt);
 
       if (isThrownSerkeScoring()) {
         scoreGoal(kokpar.flightTeam);
         return;
+      }
+      if (gameSettings.goalType === "kazan" && bounceOffAnyKazan()) {
+        feedback.impact(false);
       }
 
       if (isOutsideField(kokpar, OUT_OF_BOUNDS_MARGIN)) {
@@ -1881,12 +1876,18 @@ export function createKokparGame(container, onHudChange, options = {}) {
     kokpar.x += kokpar.vx * dt;
     kokpar.z += kokpar.vz * dt;
     kokpar.y = LOOSE_SERKE_HEIGHT;
+    if (gameSettings.goalType === "kazan") KAZANS.forEach((kazan) => bounceOffKazan(kokpar, kazan));
 
     if (isOutsideField(kokpar, OUT_OF_BOUNDS_MARGIN)) {
       startCenterDuel();
       return;
     }
     releaseCenterDuelIfNeeded();
+  }
+
+  function bounceOffAnyKazan() {
+    const target = kokpar.passTarget ? null : scoringGoalFor(kokpar.flightTeam);
+    return KAZANS.some((kazan) => bounceOffKazan(kokpar, kazan, kazan.x === target?.x));
   }
 
   function updateBodyCheckImpactMarker(time) {
@@ -1921,7 +1922,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
     if (contest.active && contest.fighters?.includes(rider)) return 0.22;
     if (mountedContest && isMountedContestParticipant(rider)) return 0.3 + (rider.tugEffort ?? 0) * 0.15;
     if (kokpar.holder === rider) {
-      return Math.max(kokpar.throwCharging ? 0 : CARRY_LEAN, clamp((rider.pickupPose ?? 0) * 1.1 - 0.2, 0, 1));
+      return Math.max(CARRY_LEAN, clamp((rider.pickupPose ?? 0) * 1.1 - 0.2, 0, 1));
     }
     if (kokpar.holder || kokpar.flightTeam || contest.active || rider.staggerTime > 0) return 0;
 
@@ -1949,10 +1950,13 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
     riderReachTarget.copy(kokpar.mesh.position);
     riderReachTarget.y += SERKE_GRIP_HEIGHT;
+    const holding = kokpar.holder === rider;
+    const followThrough = holding ? 0 : clamp(rider.throwPose ?? 0, 0, 1);
     poseRiderRig(rig, {
       side: rider.leanSide ?? 1,
       lean: rider.leanPose,
-      reach: goal > 0 ? clamp(rider.leanPose * 5, 0, 1) : clamp(rider.leanPose * 2, 0, 1),
+      reach: Math.max(clamp(rider.leanPose * (goal > 0 ? 5 : 2), 0, 1), followThrough, holding ? rider.throwWindup ?? 0 : 0),
+      swing: followThrough - (holding ? rider.throwWindup ?? 0 : 0),
       targetWorld: riderReachTarget
     });
   }
@@ -2036,9 +2040,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
       const pullPose = clamp(Math.max(rider.pullPose ?? 0, tugPose * (0.72 + (rider.tugEffort ?? 0) * 0.32)), 0, 1.25);
       const throwPose = rider.throwPose ?? 0;
       const throwSide = rider.team === TEAM.blue ? -1 : 1;
-      const throwAimLean = kokpar.throwCharging && kokpar.holder === rider
-        ? clamp(kokpar.throwAimOffset / THROW_AIM_MAX_ANGLE, -1, 1)
-        : 0;
       const posePower = inContest ? clamp(contestPowerForRider(rider), 0, 1.25) : 0;
 
       rider.group.position.set(rider.x, Math.max(0, bob), rider.z);
@@ -2142,7 +2143,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
           pullPose * tugDirection * 0.12 +
           bodyCheckPose * 0.08 +
           bodyCheckRecoveryPose * 0.06 +
-          throwPose * (throwSide * 0.1 + throwAimLean * 0.08);
+          throwPose * throwSide * 0.1;
         part.mesh.position.y = part.baseY - pickupPose * 0.44 - pullPose * 0.03 + throwPose * 0.03;
       });
 
@@ -2168,7 +2169,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
           arm.side * pickupPose * (isReachArm ? 0.52 : 0.18) +
           arm.side * pullPose * tugDirection * 0.42 +
           arm.side * bodyCheckPose * 0.18 +
-          throwPose * (isThrowingArm ? -throwSide * 0.5 + throwAimLean * 0.16 : arm.side * 0.1);
+          throwPose * (isThrowingArm ? -throwSide * 0.5 : arm.side * 0.1);
         arm.mesh.position.y =
           arm.baseY -
           pickupPose * (isReachArm ? 0.28 : 0.08) -
@@ -2218,7 +2219,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
     updateBodyCheckImpactMarker(time);
 
-    const carriedHeight = kokpar.holder ? CARRIED_SERKE_HEIGHT + Math.sin(time * 8.5) * 0.06 : kokpar.y;
+    const carriedHeight = kokpar.holder ? kokpar.y + Math.sin(time * 8.5) * 0.06 : kokpar.y;
 
     // kokpar.x/z already carry the physics side-offset from the holder (set in update loop)
     // When it changes hands the serke travels to the new rider instead of jumping there
@@ -2637,6 +2638,12 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
   function setRemoteRiderInput(input) {
     if (!input) return;
+    // The guest charges the throw locally; the charge dropping to zero means the button was released
+    const nextCharge = clamp(input.throwCharge ?? 0, 0, 1);
+    if (nextCharge === 0 && remoteRiderInput.throwCharge > 0 && remoteRider && kokpar.holder === remoteRider) {
+      attemptThrow(remoteRider, true, remoteRiderInput.throwCharge);
+    }
+    remoteRiderInput.throwCharge = nextCharge;
     remoteRiderInput.x = input.x ?? 0;
     remoteRiderInput.z = input.z ?? 0;
     remoteRiderInput.action = Boolean(input.action);
@@ -2668,7 +2675,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
     return {
       x: Math.round(dx * 100) / 100,
       z: Math.round(dz * 100) / 100,
-      action: keys.has(" ") || Boolean(touchInput.action)
+      action: keys.has(" ") || Boolean(touchInput.action),
+      throwCharge: kokpar.throwCharging ? Math.round(kokpar.throwCharge * 100) / 100 : 0
     };
   }
 

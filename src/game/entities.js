@@ -597,7 +597,7 @@ export function createGoalMesh(color, goalType = "circle", kazanGlb = null) {
 
 export function disposeObject3D(object) {
   object.traverse((node) => {
-    if (!node.isMesh && !node.isLine) return;
+    if (!node.isMesh && !node.isLine && !node.isPoints) return;
     node.geometry?.dispose();
 
     if (Array.isArray(node.material)) {

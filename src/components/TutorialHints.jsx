@@ -69,8 +69,8 @@ function makeHints(t) {
       step: "3/3",
       title: t("Бросай в цель", "Нысанаға лақтыр", "Throw at target"),
       text: (touch) => touch
-        ? t("Удерживай правую кнопку — зарядка. Отпусти — бросок в круг/казан", "Оң батырманы ұстап тұр — зарядтау. Жібер — шеңберге/қазанға лақтыру", "Hold right button — charge. Release — throw to circle/kazan")
-        : t("Удерживай Space — зарядка. Отпусти — бросок в круг/казан", "Space ұстап тұр — зарядтау. Жібер — шеңберге/қазанға лақтыру", "Hold Space — charge. Release — throw to circle/kazan")
+        ? t("Держи правую кнопку — метка летит вперёд. Стала зелёной — отпускай", "Оң батырманы ұстап тұр — белгі алға жүреді. Жасыл болса — жібер", "Hold the right button — the marker flies out. Green — let go")
+        : t("Держи Space — метка летит вперёд. Стала зелёной — отпускай", "Space ұстап тұр — белгі алға жүреді. Жасыл болса — жібер", "Hold Space — the marker flies out. Green — let go")
     }
   ];
 }
