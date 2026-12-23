@@ -12,8 +12,8 @@ const GOLD = "#f0c347";
 
 // Цвета в sRGB-hex. НЕ вызывать convertSRGBToLinear — three.js делает это сам (ColorManagement).
 export const LIGHT_PRESETS = {
-  golden: { skyTop: "#5f8fc4", skyHorizon: "#e8c08c", sunColor: "#ffc978", sunIntensity: 3.6, sunPos: [-150, 70, -70], hemiSky: "#ffe2b0", hemiGround: "#8c8a5a", hemiIntensity: 1.4, fogColor: "#e8c08c", fogNear: 260, fogFar: 680, exposure: 1.0, mountain: "#9a8aa0" },
-  noon:   { skyTop: "#3f7fd0", skyHorizon: "#cfe0ec", sunColor: "#fff4dc", sunIntensity: 3.4, sunPos: [-70, 160, -50], hemiSky: "#e8f0ff", hemiGround: "#9a9a62", hemiIntensity: 1.6, fogColor: "#d6e0e4", fogNear: 260, fogFar: 680, exposure: 0.95, mountain: "#7d8aa8" },
+  golden: { skyTop: "#1f6fc4", skyHorizon: "#f2dcb8", sunColor: "#ffc978", sunIntensity: 3.6, sunPos: [-150, 70, -70], hemiSky: "#ffe2b0", hemiGround: "#8c8a5a", hemiIntensity: 1.4, fogColor: "#e6cda6", fogNear: 280, fogFar: 950, exposure: 1.0, mountain: "#9a8aa0" },
+  noon:   { skyTop: "#2468c8", skyHorizon: "#cfe4f4", sunColor: "#fff4dc", sunIntensity: 3.4, sunPos: [-70, 160, -50], hemiSky: "#e8f0ff", hemiGround: "#9a9a62", hemiIntensity: 1.6, fogColor: "#d6e0e4", fogNear: 280, fogFar: 950, exposure: 0.95, mountain: "#7d8aa8" },
 };
 
 let seed = 7;
@@ -49,11 +49,42 @@ const M = MATERIALS;
 
 /* ---------------- sky + light ---------------- */
 export function createArenaSky(scene) {
-  const uniforms = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3() }, sunCol: { value: new THREE.Color() } };
+  const uniforms = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3() }, sunCol: { value: new THREE.Color() }, ground: { value: new THREE.Color("#8f7443") }, envPass: { value: 0 }, time: { value: 0 } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms,
     vertexShader: "varying vec3 vP;void main(){vP=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader: "uniform vec3 top,horizon,sunDir,sunCol;varying vec3 vP;void main(){float h=clamp(vP.y,0.,1.);vec3 c=mix(horizon,top,pow(h,.55));float s=max(dot(vP,normalize(sunDir)),0.);c+=sunCol*(pow(s,600.)*1.2+pow(s,24.)*.18);if(vP.y<0.)c=horizon;gl_FragColor=vec4(min(c,vec3(1.)),1.);\n#include <colorspace_fragment>\n}"
+    fragmentShader: `
+      uniform vec3 top, horizon, sunDir, sunCol, ground;
+      uniform float envPass, time;
+      varying vec3 vP;
+      float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float v = 0., a = .5;
+        for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.; a *= .5; }
+        return v;
+      }
+      void main() {
+        vec3 dir = normalize(vP), sun = normalize(sunDir);
+        float h = clamp(dir.y, 0., 1.), s = max(dot(dir, sun), 0.);
+        vec3 c = mix(horizon, top, pow(h, .42));
+        if (h > .015) {
+          vec2 uv = dir.xz / (h + .16) * 1.5 + time * .004;
+          float n = fbm(uv);
+          float cover = smoothstep(.46, .74, n) * smoothstep(.015, .16, h);
+          float lit = clamp((n - fbm(uv + sun.xz * .22)) * 2.6 + .62, 0., 1.);
+          vec3 cloud = mix(mix(top, horizon, .7) * .82, mix(vec3(1.), sunCol, .3) * 1.25, lit);
+          c = mix(c, cloud, cover * .88);
+        }
+        c += sunCol * (pow(s, 900.) * 2.2 + pow(s, 24.) * .22 + pow(s, 5.) * .08);
+        if (dir.y < 0.) c = mix(horizon, ground, envPass * smoothstep(0., -.12, dir.y));
+        gl_FragColor = vec4(c, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
   }));
   sky.name = "sky"; sky.frustumCulled = false; sky.renderOrder = -1;
   scene.add(sky);
@@ -72,7 +103,36 @@ export function createArenaLights(scene, { isMobile = false } = {}) {
 }
 
 /* ---------------- ground ---------------- */
-export function createArenaGround(scene) {
+// Fine grain in world space: hides the blur of large ground textures up close and their tiling far away
+let grainTex = null;
+function addGroundGrain(material, strength, bumpRepeat) {
+  grainTex ??= canvasTexture(256, 256, (c, w, h) => {
+    const img = c.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { const v = 128 + (srand() - .5) * 150; img.data.set([v, v, v, 255], i * 4); }
+    c.putImageData(img, 0, 0);
+    c.globalAlpha = .5;
+    for (let i = 0; i < 260; i++) { c.fillStyle = srand() > .5 ? "#c4c4c4" : "#404040"; c.beginPath(); c.arc(sr(0, w), sr(0, h), sr(.8, 3.2), 0, 7); c.fill(); }
+  }, 1);
+  grainTex.colorSpace = THREE.NoColorSpace;
+  if (bumpRepeat) {
+    material.bumpMap = grainTex.clone(); material.bumpMap.repeat.set(...bumpRepeat); material.bumpScale = 1.6;
+  }
+  material.onBeforeCompile = shader => {
+    shader.uniforms.grainMap = { value: grainTex };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vGroundPos;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGroundPos = (modelMatrix * vec4(transformed, 1.)).xz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vGroundPos;\nuniform sampler2D grainMap;")
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        float grain = texture2D(grainMap, vGroundPos * .16).g * .6 + texture2D(grainMap, vGroundPos.yx * .043).g * .4;
+        float patches = texture2D(grainMap, vGroundPos * .0021).g;
+        diffuseColor.rgb *= 1. + ((grain - .5) * 1.4 + (patches - .5) * .5) * ${strength.toFixed(2)};`);
+  };
+  material.customProgramCacheKey = () => `ground-grain-${strength}`;
+}
+
+export function createArenaGround(scene, { isMobile = false } = {}) {
   seed = 7;
   const grassTex = canvasTexture(512, 512, (c, w, h) => {
     c.fillStyle = "#a59c58"; c.fillRect(0, 0, w, h);
@@ -81,6 +141,7 @@ export function createArenaGround(scene) {
     for (let i = 0; i < 1400; i++) { const x = sr(0, w), y = sr(0, h); c.beginPath(); c.moveTo(x, y); c.lineTo(x + sr(-2, 2), y - sr(3, 7)); c.stroke(); }
   }, 60);
   const steppe = new THREE.Mesh(new THREE.CircleGeometry(900, 64), new THREE.MeshStandardMaterial({ name: "steppe", map: grassTex, roughness: 1 }));
+  addGroundGrain(steppe.material, .5);
   steppe.rotation.x = -Math.PI / 2; steppe.receiveShadow = true; steppe.name = "steppe"; scene.add(steppe);
 
   const apronW = FENCE_X * 2 + 6, apronD = NORTH_Z - SOUTH_Z + 6;
@@ -89,6 +150,7 @@ export function createArenaGround(scene) {
     blotches(c, w, h, 1600, ["#a77d48", "#c9a068", "#9c7444"], 4, 40, .08, .22);
   });
   const apron = new THREE.Mesh(new THREE.PlaneGeometry(apronW, apronD), new THREE.MeshStandardMaterial({ name: "apron", map: apronTex, roughness: 1 }));
+  addGroundGrain(apron.material, .5, isMobile ? null : [36, 26]);
   apron.rotation.x = -Math.PI / 2; apron.position.set(0, 0.02, (SOUTH_Z + NORTH_Z) / 2); apron.receiveShadow = true; apron.name = "apron"; scene.add(apron);
 
   const FW = 2048, FH = Math.round(2048 * H / W), S = FW / W;
@@ -142,18 +204,58 @@ export function createArenaGround(scene) {
     c.fillStyle = e; c.fillRect(0, 0, w, h);
   });
   const field = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ name: "field", map: fieldTex, roughness: .96 }));
+  addGroundGrain(field.material, .42, isMobile ? null : [30, 20]);
   field.rotation.x = -Math.PI / 2; field.position.y = 0.04; field.receiveShadow = true; field.name = "field"; scene.add(field);
 
+  return createGrass(scene, { isMobile });
+}
+
+/* ---------------- grass ---------------- */
+function createGrass(scene, { isMobile }) {
   seed = 11;
-  const n = 900, tm = new THREE.InstancedMesh(new THREE.ConeGeometry(.22, 1, 5), new THREE.MeshStandardMaterial({ name: "tuft", color: "#7c8a46", roughness: 1 }), n);
-  const m = new THREE.Matrix4();
+  const pos = [], tip = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * 6.283 + sr(-.4, .4), r = sr(.05, .32), lean = sr(.15, .5), hh = sr(.6, 1), wd = .07;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r, sx = -Math.sin(a) * wd, sz = Math.cos(a) * wd;
+    pos.push(x - sx, 0, z - sz, x + sx, 0, z + sz, x + Math.cos(a) * lean, hh, z + Math.sin(a) * lean);
+    tip.push(0, 0, 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(tip.flatMap(() => [0, 1, 0]), 3));
+  geo.setAttribute("tip", new THREE.Float32BufferAttribute(tip, 1));
+  const time = { value: 0 };
+  const mat = new THREE.MeshStandardMaterial({ name: "tuft", roughness: 1, side: THREE.DoubleSide });
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.grassTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float tip;\nuniform float grassTime;\nvarying float vTip;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vTip = tip;
+        vec2 root = instanceMatrix[3].xz;
+        transformed.x += tip * (sin(grassTime * 1.7 + root.x * .09 + root.y * .05) * .16 + sin(grassTime * 4.3 + root.x) * .05);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vTip;")
+      // Upward normals on both faces, so blades are lit like the ground they grow from
+      .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);")
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= mix(.62, 1.18, vTip);");
+  };
+  const n = isMobile ? 1800 : 7000, grass = new THREE.InstancedMesh(geo, mat, n);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), color = new THREE.Color();
+  const palette = ["#8f8a48", "#a39a55", "#7c8a46", "#b8a660"];
+  let cx = 0, cz = 0;
   for (let i = 0; i < n; i++) {
     let x, z;
-    do { x = sr(-200, 200); z = sr(-150, 160); }
-    while (Math.abs(x) < FENCE_X + 1 && z > SOUTH_Z - 1 && z < NORTH_Z + 1 || Math.abs(z - (NORTH_Z + 7)) < 6 && Math.abs(x) < 62 || Math.abs(z - (SOUTH_Z - 7)) < 6 && Math.abs(x) < 62);
-    const s = sr(.6, 1.5); m.compose(new THREE.Vector3(x, .5 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s)); tm.setMatrixAt(i, m);
+    do {
+      if (i % 6 === 0 || srand() < .2) { cx = sr(-190, 190); cz = sr(-150, 150); }
+      x = cx + sr(-3, 3); z = cz + sr(-3, 3);
+    } while (Math.abs(x) < FENCE_X + 1.5 && z > SOUTH_Z - 1.5 && z < NORTH_Z + 1.5 || Math.abs(z - (NORTH_Z + 7)) < 6.5 && Math.abs(x) < 62 || Math.abs(z - (SOUTH_Z - 7)) < 6.5 && Math.abs(x) < 62);
+    const s = sr(.6, 1.5);
+    m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, sr(0, 6.283)), new THREE.Vector3(s, s * sr(.7, 1.1), s)); grass.setMatrixAt(i, m);
+    grass.setColorAt(i, color.set(palette[Math.floor(srand() * palette.length)]).multiplyScalar(sr(.85, 1.15)));
   }
-  tm.castShadow = true; tm.name = "tufts"; scene.add(tm);
+  grass.name = "tufts"; grass.receiveShadow = true; scene.add(grass);
+  return t => { time.value = t; };
 }
 
 /* ---------------- fence ---------------- */
@@ -313,17 +415,44 @@ export function createYurts(scene) {
     g.position.set(x, 0, z); g.rotation.y = ry; g.scale.setScalar(s); scene.add(g);
   }
 }
-export function createMountains(scene) {
-  const mtn = new THREE.MeshStandardMaterial({ name: "mountain", color: "#9a8aa0", roughness: 1, flatShading: true });
-  const snow = new THREE.MeshStandardMaterial({ name: "snow", color: "#f4efe6", roughness: .9, flatShading: true });
-  const hills = new THREE.MeshStandardMaterial({ name: "hills", color: "#a29c5e", roughness: 1 });
-  seed = 42;
-  for (let i = 0; i < 46; i++) {
-    const a = -Math.PI * .95 + (i / 46) * Math.PI * 1.9 + sr(-.04, .04) - Math.PI / 2;
-    const r = sr(380, 470), h = sr(55, 125) * (1 - Math.abs(Math.sin(a)) * .15), rad = sr(55, 95);
-    const m = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 7, 1), mtn); m.position.set(Math.cos(a) * r, h / 2 - 4, Math.sin(a) * r); m.rotation.y = sr(0, 3); m.name = "mountain"; scene.add(m);
-    if (h > 80) { const sc = new THREE.Mesh(new THREE.ConeGeometry(rad * .3, h * .3, 7, 1), snow); sc.position.set(m.position.x, h - 4 - h * .15 + .2, m.position.z); sc.rotation.y = m.rotation.y; scene.add(sc); }
+// One continuous ring of ridges with a snow line, instead of separate cones
+function createRidge(material) {
+  const lattice = Array.from({ length: 64 * 64 }, srand);
+  const at = (x, y) => lattice[(y & 63) * 64 + (x & 63)];
+  const noise = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    return (at(xi, yi) * (1 - u) + at(xi + 1, yi) * u) * (1 - v) + (at(xi, yi + 1) * (1 - u) + at(xi + 1, yi + 1) * u) * v;
+  };
+  const height = (x, z) => {
+    let v = 0, amp = .55, f = .011;
+    for (let o = 0; o < 4; o++) { const r = 1 - Math.abs(noise(x * f + 31 + o * 7, z * f + 57) * 2 - 1); v += r * r * amp; amp *= .48; f *= 2.1; }
+    return v;
+  };
+  const segs = 260, rings = 20, r0 = 345, r1 = 610, pos = [], col = [], idx = [];
+  const rock = new THREE.Color(), foot = new THREE.Color(1.15, 1.2, .5), snow = new THREE.Color(2.5, 3.1, 2.5);
+  for (let j = 0; j <= rings; j++) for (let i = 0; i < segs; i++) {
+    const a = i / segs * Math.PI * 2, t = j / rings, r = r0 + (r1 - r0) * t + sr(-4, 4), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const rise = THREE.MathUtils.smoothstep(t, 0, .55), y = -4 + rise * (16 + 128 * Math.pow(height(x, z), 1.35));
+    pos.push(x, y, z);
+    rock.setScalar(.72 + noise(x * .05, z * .05) * .5);
+    rock.lerp(foot, 1 - THREE.MathUtils.smoothstep(y, 6, 34));
+    rock.lerp(snow, THREE.MathUtils.smoothstep(y + (noise(x * .06 + 9, z * .06) - .5) * 26, 84, 96));
+    col.push(rock.r, rock.g, rock.b);
   }
+  for (let j = 0; j < rings; j++) for (let i = 0; i < segs; i++) {
+    const a = j * segs + i, b = j * segs + (i + 1) % segs; idx.push(a, b, a + segs, b, b + segs, a + segs);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  const ridge = new THREE.Mesh(geo, material); ridge.name = "mountain"; return ridge;
+}
+export function createMountains(scene) {
+  const mtn = new THREE.MeshStandardMaterial({ name: "mountain", color: "#9a8aa0", roughness: 1, flatShading: true, vertexColors: true });
+  const hills = new THREE.MeshStandardMaterial({ name: "hills", color: "#a29c5e", roughness: 1 });
+  addGroundGrain(hills, .5);
+  seed = 42;
+  scene.add(createRidge(mtn));
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2 + sr(-.1, .1), r = sr(250, 320), h = sr(5, 11);
     const m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 5, 0, 6.283, 0, Math.PI / 2), hills); m.scale.set(sr(70, 110), h, sr(35, 55));
@@ -405,9 +534,9 @@ export function createArenaV2(scene, renderer, { preset = "golden", isMobile = f
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   scene.background = null;
-  const { uniforms } = createArenaSky(scene);
+  const { sky, uniforms } = createArenaSky(scene);
   const { hemi, sun } = createArenaLights(scene, { isMobile });
-  createArenaGround(scene);
+  const updateGrass = createArenaGround(scene, { isMobile });
   createArenaFence(scene);
   createAdBoards(scene);
   createStands(scene, { isMobile });
@@ -424,12 +553,27 @@ export function createArenaV2(scene, renderer, { preset = "golden", isMobile = f
     hemi.color.set(p.hemiSky); hemi.groundColor.set(p.hemiGround); hemi.intensity = p.hemiIntensity;
     scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
     renderer.toneMappingExposure = p.exposure; mountainMat.color.set(p.mountain);
+    if (!isMobile) bakeSkyLight(p);
+  }
+
+  // Light and reflections from the actual sky instead of a flat fill; mobile keeps the cheaper hemisphere light
+  let skyLight = null;
+  function bakeSkyLight(p) {
+    const envScene = new THREE.Scene(), pmrem = new THREE.PMREMGenerator(renderer);
+    const parent = sky.parent;
+    uniforms.envPass.value = 1; envScene.add(sky);
+    skyLight?.dispose();
+    skyLight = pmrem.fromScene(envScene, .03, 1, 2000);
+    parent.add(sky); uniforms.envPass.value = 0; pmrem.dispose();
+    scene.environment = skyLight.texture; scene.environmentIntensity = .7;
+    hemi.intensity = p.hemiIntensity * .5;
   }
   setPreset(preset);
 
   return {
     scoreboard, sun, setPreset,
     refreshFlags: waver.collect, // вызвать после добавления ворот в сцену
-    update(dt, t) { updateDust(dt, t); waver.update(t); },
+    update(dt, t) { updateDust(dt, t); waver.update(t); updateGrass(t); uniforms.time.value = t; },
+    dispose() { skyLight?.dispose(); },
   };
 }

@@ -1,17 +1,17 @@
 import { clamp, distance2D, forwardVector } from "./mathUtils.js";
 import { TEAM } from "./constants.js";
 
-const GRAB_RADIUS = 4.2;
-const STEAL_RADIUS = 4.7;
+export const GRAB_RADIUS = 4.2;
+export const STEAL_RADIUS = 4.7;
 const DUEL_CLOSE_PICKUP = 2.5;
 export const MAX_GRAB_SPEED = 19.0;
-const CONTEST_RADIUS = 3.8;
+export const CONTEST_RADIUS = 3.8;
 const CONTEST_MIN_SECONDS = 0.45;
-const CONTEST_MAX_SECONDS = 1.1;
+export const CONTEST_MAX_SECONDS = 1.1;
 const CONTEST_PROGRESS_RATE = 1.45;
 const MOUNTED_CONTEST_RADIUS = 5.2;
 const MOUNTED_CONTEST_MIN_SECONDS = 0.65;
-const MOUNTED_CONTEST_MAX_SECONDS = 2.35;
+export const MOUNTED_CONTEST_MAX_SECONDS = 2.35;
 const MOUNTED_CONTEST_PROGRESS_RATE = 0.95;
 const MOUNTED_TUG_BUILD_RATE = 2.35;
 const MOUNTED_TUG_FADE_RATE = 1.45;
@@ -176,7 +176,7 @@ export function createContestSystem({
     } else {
       rider.pickupPose = Math.max(rider.pickupPose ?? 0, contested ? 1.18 : 1.08);
     }
-    feedback.pickup(rider.team, stolen || contested);
+    feedback.pickup(rider.team, stolen || contested, Boolean(rider.human));
 
     showMessage(
       stolen
@@ -351,11 +351,13 @@ export function createContestSystem({
         const opponentDist = opponent ? distance2D(opponent, kokpar) : 999;
         if (riderDist < DUEL_CLOSE_PICKUP && opponentDist > GRAB_RADIUS) {
           takeKokpar(rider, { active, wonCenterDuel: true });
-        } else {
+        } else if (riderDist <= CONTEST_RADIUS) {
           startContest(rider, active);
         }
       } else if (opponentNearby) {
-        startContest(rider, active);
+        // The contest zone is smaller than the grab range: whoever starts a contest must be inside it,
+        // otherwise they would open a fight they do not take part in.
+        if (distance2D(rider, kokpar) <= CONTEST_RADIUS) startContest(rider, active);
       } else {
         takeKokpar(rider, { active });
       }

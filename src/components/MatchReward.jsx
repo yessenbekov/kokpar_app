@@ -23,26 +23,27 @@ export function MatchReward({ reward, onRestart, onLobby, riderName = "" }) {
     if (!reward) return;
     setAnimScore({ blue: 0, red: 0 });
     setShowStats(false);
+    let countId = null;
     const t1 = setTimeout(() => {
       const steps = 12;
       let i = 0;
-      const id = setInterval(() => {
+      countId = setInterval(() => {
         i++;
         const p = i / steps;
         setAnimScore({
           blue: Math.round(reward.scoreBlue * p),
           red: Math.round(reward.scoreRed * p),
         });
-        if (i >= steps) clearInterval(id);
+        if (i >= steps) clearInterval(countId);
       }, 60);
     }, 180);
     const t2 = setTimeout(() => setShowStats(true), 600);
-    return () => { clearTimeout(t1); clearTimeout(t2); };
+    return () => { clearTimeout(t1); clearTimeout(t2); clearInterval(countId); };
   }, [reward]);
 
   if (!reward) return null;
 
-  const { won, scoreBlue, scoreRed, teamSide, playerGoals, playerSteals, playerContestsWon, xpGain, coinsGain, dailyBonusCoins, leveledUp, newLevel, horseName } = reward;
+  const { won, draw, scoreBlue, scoreRed, teamSide, playerGoals, playerSteals, playerContestsWon, xpGain, coinsGain, dailyBonusCoins, leveledUp, newLevel, horseName } = reward;
 
   return (
     <>
@@ -52,6 +53,8 @@ export function MatchReward({ reward, onRestart, onLobby, riderName = "" }) {
           <div className="mr-outcome-badge" data-won={won ? "true" : "false"}>
             {won
               ? t("ПОБЕДА", "ЖЕҢІС", "VICTORY")
+              : draw
+              ? t("НИЧЬЯ", "ТЕҢ ОЙЫН", "DRAW")
               : t("ПОРАЖЕНИЕ", "ЖЕҢІЛІС", "DEFEAT")
             }
           </div>
@@ -149,6 +152,7 @@ export function MatchReward({ reward, onRestart, onLobby, riderName = "" }) {
       onClose={() => setShowShare(false)}
       result={{
         won,
+        draw,
         scoreBlue,
         scoreRed,
         goals: playerGoals ?? 0,

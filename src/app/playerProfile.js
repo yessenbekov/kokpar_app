@@ -139,6 +139,7 @@ function sanitizeMatchPreferences(value = {}) {
     matchMinutes: [2, 3, 5].includes(Number(value.matchMinutes)) ? Number(value.matchMinutes) : 2,
     teamSide: value.teamSide === "red" ? "red" : "blue",
     difficulty: ["easy", "normal", "hard", "imba"].includes(value.difficulty) ? value.difficulty : "normal",
+    lightPreset: value.lightPreset === "midday" ? "midday" : "golden",
     lang: ["ru", "kz", "en"].includes(value.lang) ? value.lang : "ru",
     sfxVol: clampVol(value.sfxVol, 78),
     musicVol: clampVol(value.musicVol, 42),

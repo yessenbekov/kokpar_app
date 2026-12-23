@@ -1,19 +1,24 @@
 import { TEAM } from "./constants.js";
+import { playGoalSound, playGrabSound, playTackleSound, unlockAudio } from "./gameAudio.js";
 
-export function createMatchFeedback(initialEnabled = true) {
+const BASE_GAIN = 0.34;
+
+export function createMatchFeedback(initialEnabled = true, initialVolume = 1) {
+  let volume = initialVolume;
   let enabled = initialEnabled;
   let context = null;
   let masterGain = null;
 
   function prime() {
     if (!enabled) return;
+    unlockAudio();
     const AudioContextClass = window.AudioContext ?? window.webkitAudioContext;
     if (!AudioContextClass) return;
 
     if (!context) {
       context = new AudioContextClass();
       masterGain = context.createGain();
-      masterGain.gain.value = 0.34;
+      masterGain.gain.value = BASE_GAIN * volume;
       masterGain.connect(context.destination);
     }
 
@@ -54,21 +59,29 @@ export function createMatchFeedback(initialEnabled = true) {
 
       if (enabled) {
         prime();
-        if (masterGain && context) masterGain.gain.setTargetAtTime(0.34, context.currentTime, 0.02);
+        if (masterGain && context) masterGain.gain.setTargetAtTime(BASE_GAIN * volume, context.currentTime, 0.02);
       } else {
         if (masterGain && context) masterGain.gain.setTargetAtTime(0.001, context.currentTime, 0.02);
         if (typeof navigator.vibrate === "function") navigator.vibrate(0);
       }
+    },
+    setVolume(nextVolume) {
+      volume = nextVolume;
+      if (enabled && masterGain && context) masterGain.gain.setTargetAtTime(BASE_GAIN * volume, context.currentTime, 0.02);
     },
     whistle() {
       tone({ frequency: 860, endFrequency: 1180, duration: 0.1, gain: 0.16, type: "sine" });
       tone({ frequency: 1060, endFrequency: 1340, duration: 0.2, gain: 0.18, type: "sine", delay: 0.11 });
       vibrate(16);
     },
-    pickup(team, strong = false) {
-      const base = team === TEAM.blue ? 430 : 370;
-      tone({ frequency: base, endFrequency: base * 1.32, duration: 0.11, gain: 0.14, type: "triangle" });
-      if (strong) tone({ frequency: base * 1.18, endFrequency: base * 1.6, duration: 0.13, gain: 0.12, type: "triangle", delay: 0.08 });
+    pickup(team, strong = false, byPlayer = false) {
+      if (byPlayer) {
+        if (enabled) playGrabSound();
+      } else {
+        const base = team === TEAM.blue ? 430 : 370;
+        tone({ frequency: base, endFrequency: base * 1.32, duration: 0.11, gain: 0.14, type: "triangle" });
+        if (strong) tone({ frequency: base * 1.18, endFrequency: base * 1.6, duration: 0.13, gain: 0.12, type: "triangle", delay: 0.08 });
+      }
       vibrate(strong ? [18, 28, 24] : 16);
     },
     contest() {
@@ -76,13 +89,11 @@ export function createMatchFeedback(initialEnabled = true) {
       vibrate([18, 24, 18]);
     },
     impact(strong = false) {
-      tone({
-        frequency: strong ? 118 : 148,
-        endFrequency: 64,
-        duration: strong ? 0.2 : 0.11,
-        gain: strong ? 0.22 : 0.12,
-        type: "triangle"
-      });
+      if (strong) {
+        if (enabled) playTackleSound();
+      } else {
+        tone({ frequency: 148, endFrequency: 64, duration: 0.11, gain: 0.12, type: "triangle" });
+      }
       vibrate(strong ? [28, 32, 34] : 18);
     },
     bodyCheck() {
@@ -116,18 +127,8 @@ export function createMatchFeedback(initialEnabled = true) {
       tone({ frequency: 240, endFrequency: 145, duration: 0.19, gain: 0.13, type: "square", delay: 0.18 });
       vibrate([20, 45, 20]);
     },
-    goal(team) {
-      const base = team === TEAM.blue ? 392 : 330;
-      [1, 1.34, 1.68].forEach((step, index) => {
-        tone({
-          frequency: base * step,
-          endFrequency: base * step * 1.04,
-          duration: 0.26,
-          gain: 0.19,
-          type: "triangle",
-          delay: index * 0.13
-        });
-      });
+    goal() {
+      if (enabled) playGoalSound();
       vibrate([36, 34, 66]);
     },
     destroy() {

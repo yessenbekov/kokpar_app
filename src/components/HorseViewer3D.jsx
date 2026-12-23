@@ -4,14 +4,21 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { coatPresetById } from "../game/horseTypes.js";
+import { applyHorseDetails, prepareHorseDetails } from "../game/horseDetails.js";
 
 const HORSE_GLB_PATH = "./models/horse_arabian.glb";
 const gltfLoader = new GLTFLoader();
 gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 let cachedGltf = null;
+let horseDetails = null;
 
 function loadHorse() {
-  if (!cachedGltf) cachedGltf = gltfLoader.loadAsync(HORSE_GLB_PATH);
+  if (!cachedGltf) {
+    cachedGltf = gltfLoader.loadAsync(HORSE_GLB_PATH).then((gltf) => {
+      horseDetails = prepareHorseDetails(gltf.scene);
+      return gltf;
+    });
+  }
   return cachedGltf;
 }
 
@@ -36,6 +43,11 @@ function pickViewerClip(animations) {
 }
 
 function applyCoatToModel(model, coatId) {
+  if (horseDetails) {
+    applyHorseDetails(model, horseDetails, { coatId });
+    return;
+  }
+
   const preset = coatPresetById(coatId);
   const coatColor = new THREE.Color(preset.coat);
   const darkColor = new THREE.Color(preset.dark);
@@ -89,7 +101,7 @@ export function HorseViewer3D({ coatId, style }) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.3;
+    renderer.toneMappingExposure = 0.85;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setClearColor(0x1c1208);
@@ -101,9 +113,9 @@ export function HorseViewer3D({ coatId, style }) {
     camera.position.set(3.2, 1.6, -2.0);
     camera.lookAt(0, 1.0, 0);
 
-    scene.add(new THREE.AmbientLight(0xffd8a0, 3.5));
+    scene.add(new THREE.AmbientLight(0xffe6c8, 1.7));
 
-    const key = new THREE.DirectionalLight(0xfff0c8, 9.0);
+    const key = new THREE.DirectionalLight(0xfff0d8, 3.8);
     key.position.set(4, 7, -4);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -116,11 +128,11 @@ export function HorseViewer3D({ coatId, style }) {
     key.shadow.bias = -0.002;
     scene.add(key);
 
-    const fill = new THREE.DirectionalLight(0x90b8e8, 2.5);
+    const fill = new THREE.DirectionalLight(0x90b8e8, 1.6);
     fill.position.set(-5, 2, 2);
     scene.add(fill);
 
-    const rim = new THREE.DirectionalLight(0xffaa40, 3.0);
+    const rim = new THREE.DirectionalLight(0xffc080, 2.4);
     rim.position.set(-1, 5, 6);
     scene.add(rim);
 

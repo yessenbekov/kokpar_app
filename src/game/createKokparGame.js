@@ -36,16 +36,26 @@ import { createArenaV2 } from "./arenaV2.js";
 import { createThrowSystem } from "./throwSystem.js";
 import { createAISystem } from "./aiSystem.js";
 import { createCameraSystem } from "./cameraSystem.js";
-import { createContestSystem, MAX_GRAB_SPEED } from "./contestSystem.js";
+import {
+  CONTEST_MAX_SECONDS,
+  GRAB_RADIUS,
+  MAX_GRAB_SPEED,
+  MOUNTED_CONTEST_MAX_SECONDS,
+  STEAL_RADIUS,
+  createContestSystem
+} from "./contestSystem.js";
 import { createRiderMovement } from "./riderMovement.js";
+import { createQualityGovernor } from "./qualityGovernor.js";
 import { createDustSystem } from "./dustParticles.js";
 import {
-  startHoofbeats, updateHoofbeats, stopHoofbeats,
-  playGrabSound, playGoalSound, playTackleSound,
-  startCrowd, setCrowdIntensity, stopCrowd,
-  setMasterVolume, destroyAudio
+  destroyAudio,
+  setAudioMuted,
+  setAudioPaused,
+  setCrowdIntensity,
+  setMasterVolume,
+  startCrowd,
+  updateHoofbeats
 } from "./gameAudio.js";
-
 
 const KOKPAR_START = { x: 0, z: -14.5 };
 const CENTER_MARK = { x: 0, z: 0 };
@@ -60,8 +70,6 @@ const OUT_OF_BOUNDS_MARGIN = 0.2;
 const RIDER_FIELD_EXIT_BUFFER = 10;
 const START_LANE_FIELD_BUFFER = 5.0;
 const START_TEAM_BOUNDARY_GAP = 2.4;
-const GRAB_RADIUS = 4.2;
-const STEAL_RADIUS = 4.7;
 const GAIT_PHASE_MIN_RATE = 1.55;
 const GAIT_PHASE_SPEED_RATE = 0.62;
 const PICKUP_POSE_DECAY = 2.4;
@@ -80,20 +88,6 @@ const LOOSE_SERKE_HEIGHT = 0.72;
 const CARRIED_SERKE_HEIGHT = 3.5;
 const PASS_RADIUS = 7;
 const PASS_SPEED = 19;
-const CONTEST_RADIUS = 5.4;
-const CONTEST_MIN_SECONDS = 0.55;
-const CONTEST_MAX_SECONDS = 1.55;
-const CONTEST_PROGRESS_RATE = 1.15;
-const MOUNTED_CONTEST_RADIUS = 5.2;
-const MOUNTED_CONTEST_MIN_SECONDS = 0.65;
-const MOUNTED_CONTEST_MAX_SECONDS = 2.35;
-const MOUNTED_CONTEST_PROGRESS_RATE = 0.95;
-const MOUNTED_TUG_BUILD_RATE = 2.35;
-const MOUNTED_TUG_FADE_RATE = 1.45;
-const MOUNTED_TUG_STAMINA_DRAIN = 0.42;
-const MOUNTED_TUG_STAMINA_RECOVERY = 0.08;
-const MOUNTED_TUG_MIN_STAMINA = 0.08;
-const MOUNTED_TUG_POWER_BONUS = 0.5;
 const TEAM_LANE_THREAT_RADIUS = 17;
 const TEAM_LANE_THREAT_LOOKAHEAD = 38;
 const CENTER_CIRCLE_RADIUS = 8.5;
@@ -245,39 +239,44 @@ export function createKokparGame(container, onHudChange, options = {}) {
   const scoreRadius = gameSettings.goalType === "kazan" ? GOAL_RADIUS * 0.82 : GOAL_RADIUS;
   const isMobile = ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
   const assetPipeline = createGameAssetPipeline();
-  const feedback = createMatchFeedback(options.feedbackEnabled !== false);
+  const sfxVolume = clamp((options.sfxVol ?? 78) / 100, 0, 1);
+  const feedback = createMatchFeedback(options.feedbackEnabled !== false, sfxVolume);
   const scene = new THREE.Scene();
 
-  const camera = new THREE.PerspectiveCamera(64, 1, 0.1, 2000);
+  const camera = new THREE.PerspectiveCamera(64, 1, 1, 2000);
   camera.position.set(0, 200, 60);
 
   const renderer = new THREE.WebGLRenderer({ antialias: !isMobile });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
+  // Bloom and MSAA at 2x cost about three times the plain render, so 1.5x is the ceiling
+  const qualityLevels = isMobile
+    ? [{ pixelRatio: 1.5 }, { pixelRatio: 1.1 }]
+    : [{ pixelRatio: 1.5, composer: true, bloom: true }, { pixelRatio: 1.25, composer: true }, { pixelRatio: 1 }];
+  let quality = qualityLevels[0];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality.pixelRatio));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
   container.appendChild(renderer.domElement);
 
-  const arenaPresentation = createArenaV2(scene, renderer, { preset: options.lightPreset ?? "golden", isMobile });
+  const arenaPresentation = createArenaV2(scene, renderer, { preset: options.lightPreset === "midday" ? "noon" : options.lightPreset ?? "golden", isMobile });
 
   // Post-processing: bloom (desktop only to spare mobile battery)
   let composer = null;
+  let bloomPass = null;
   if (!isMobile) {
-    composer = new EffectComposer(renderer);
+    // Canvas antialiasing does not apply to offscreen targets, so the composer needs its own MSAA
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     composer.addPass(new RenderPass(scene, camera));
-    const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.4, 0.5, 0.75);
-    composer.addPass(bloom);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.4, 1.0);
+    composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
   }
 
   // Dust particle system
-  const dustSystem = createDustSystem(scene);
+  const dustSystem = createDustSystem(scene, { maxParticles: isMobile ? 140 : 300 });
 
   // Audio
-  const sfxVol = (options.sfxVol ?? 78) / 100;
-  setMasterVolume(sfxVol);
+  setMasterVolume(sfxVolume);
+  setAudioMuted(options.feedbackEnabled === false);
   if (!isMobile) startCrowd(0.4);
 
   if (isMobile) {
@@ -466,7 +465,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
   };
   const gamepadPrev = { action: false, bodyCheck: false };
   let gamepadWasActive = false;
-  let lastKokparHolder = null;
   const match = {
     blue: 0,
     red: 0,
@@ -489,6 +487,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
     playerSteals: 0,
     playerContestsWon: 0,
     playerContestsLost: 0,
+    blueHoldSec: 0,
+    redHoldSec: 0,
     breakawayCooldown: 0,
     announcedFinal30: false,
     announcedFinal10: false,
@@ -819,7 +819,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       ? new Set(
           mountedContest
             ? [kokpar.contest.holder, kokpar.contest.challenger].filter(Boolean)
-            : contestCandidates(CONTEST_RADIUS + 0.25)
+            : contestCandidates()
         )
       : new Set();
     const supportRoles = new Set(["guard", "protector", "lane_guard", "escort"]);
@@ -845,6 +845,13 @@ export function createKokparGame(container, onHudChange, options = {}) {
         ...radarPoint(kokpar)
       }
     };
+  }
+
+  function possessionShare(team) {
+    const total = match.blueHoldSec + match.redHoldSec;
+    if (total <= 0) return 50;
+    const bluePct = Math.round((match.blueHoldSec / total) * 100);
+    return team === TEAM.blue ? bluePct : 100 - bluePct;
   }
 
   let lastHudTime = 0;
@@ -917,8 +924,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
       carry: carryStatusText(),
       serkeTeam: kokpar.holder?.team ?? kokpar.flightTeam ?? null,
       serkeDistance: kokpar.holder ? 0 : Math.round(Math.hypot(kokpar.x - player.x, kokpar.z - player.z)),
-      blueScore: (() => { const t = match.blueHoldSec + match.redHoldSec; return t > 0 ? Math.round(match.blueHoldSec / t * 100) : 50; })(),
-      redScore: (() => { const t = match.blueHoldSec + match.redHoldSec; return t > 0 ? Math.round(match.redHoldSec / t * 100) : 50; })(),
+      blueScore: possessionShare(TEAM.blue),
+      redScore: 100 - possessionShare(TEAM.blue),
       message: isCountdown ? `${match.countdownLabel} ${countdown}` : match.message,
       submessage: match.submessage,
       showBanner: isCountdown || match.messageTime > 0 || match.over,
@@ -1392,9 +1399,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
   function scoreGoal(team) {
     feedback.goal(team);
-    playGoalSound();
-    setCrowdIntensity(1.0);
-    setTimeout(() => setCrowdIntensity(0.5), 3000);
     match[team] += 1;
     match.phase = "goal";
     match.goalPause = GOAL_CELEBRATION_SECONDS;
@@ -1432,14 +1436,14 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
     let headline, subline;
     if (playerScored) {
-      headline = gap === 1 ? "Батыр! Сравняли счёт" : gap >= 3 ? "Батыр! Разрыв растёт!" : "Батыр! Отличный гол!";
+      headline = gap === 0 ? "Батыр! Сравняли счёт" : gap >= 3 ? "Батыр! Разрыв растёт!" : "Батыр! Отличный гол!";
       subline = `${match.goalScorer.name} забросил серке. Продолжаем в том же духе.`;
     } else if (playerTeamScored) {
       headline = team === TEAM.blue ? "Гол! Синие забили" : "Гол! Красные забили";
       subline = `${match.goalScorer?.name ?? "Партнёр"} забросил серке. Так держать!`;
     } else {
-      headline = gap <= -2 ? "Соперники уходят в отрыв" : team === TEAM.blue ? "Гол! Синие забили" : "Гол! Красные забили";
-      subline = `${match.goalScorer?.name ?? "Соперник"} забросил серке. ${gap <= -1 ? "Навёрстываем!" : "Новый розыгрыш."}`;
+      headline = gap >= 2 ? "Соперники уходят в отрыв" : team === TEAM.blue ? "Гол! Синие забили" : "Гол! Красные забили";
+      subline = `${match.goalScorer?.name ?? "Соперник"} забросил серке. ${gap >= 1 ? "Навёрстываем!" : "Новый розыгрыш."}`;
     }
     showMessage(headline, subline, GOAL_CELEBRATION_SECONDS);
   }
@@ -1457,8 +1461,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
     }
   }
 
-  function updateGoalCelebration(dt) {
-    match.goalPause -= dt;
+  // Riders ease to a halt without input: goal celebration and after the final whistle
+  function coastRiders(dt) {
     riders.forEach((rider) => {
       contactSystem.updateRiderContactState(rider, dt);
       applyHorseControl(rider, null, dt);
@@ -1478,6 +1482,11 @@ export function createKokparGame(container, onHudChange, options = {}) {
       updateRiderGaitState(rider, dt);
     });
     contactSystem.resolveRiderCollisions();
+  }
+
+  function updateGoalCelebration(dt) {
+    match.goalPause -= dt;
+    coastRiders(dt);
 
     if (match.goalPause <= 0) {
       finishGoalCelebration();
@@ -1864,7 +1873,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
         ? new Set(
             mountedContest
               ? [kokpar.contest.holder, kokpar.contest.challenger].filter(Boolean)
-              : contestCandidates(CONTEST_RADIUS + 0.25)
+              : contestCandidates()
           )
         : new Set();
 
@@ -1925,7 +1934,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
       const tail = rider.group.userData.tail;
       const arms = rider.group.userData.arms ?? [];
       const upperBody = rider.group.userData.upperBody ?? [];
-      const dust = rider.group.userData.dust;
       const inContest = contestParticipants.has(rider);
       const reachSide = rider.team === TEAM.blue ? -1 : 1;
       const pickupPose = clamp(
@@ -2078,33 +2086,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
           throwPose * (isThrowingArm ? 0.18 : 0.02);
       });
 
-      if (dust) {
-        const dustPower = clamp(
-          speedRatio * 0.82 +
-            Math.abs(rider.lean ?? 0) * 1.35 +
-            rider.hitFlash * 0.5 +
-            bodyCheckPose * 0.35 +
-            bodyCheckRecoveryPose * 0.12 +
-            stopPose * 0.34 +
-            turnPose * 0.24,
-          0,
-          1
-        );
-        dust.visible = dustPower > 0.12;
-        dust.children.forEach((puff, index) => {
-          const baseScale = puff.userData.baseScale ?? 1;
-          const baseY = puff.userData.baseY ?? 0.2;
-          const pulse = Math.sin(time * 7.2 + rider.aiPhase + index * 1.6) * 0.07;
-          const spread = 0.68 + dustPower * 0.72 + index * 0.05 + pulse;
-
-          puff.scale.x = baseScale * spread;
-          puff.scale.z = baseScale * spread;
-          puff.scale.y = baseScale * spread * 0.48;
-          puff.position.y = baseY + dustPower * (0.18 + index * 0.06);
-          puff.material.opacity = dustPower * clamp(0.38 - index * 0.04, 0.12, 0.38);
-        });
-      }
-
       if (rider.contestMarker) {
         const isLeader = kokpar.contest.leader === rider;
 
@@ -2126,7 +2107,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
       if (rider.groundMarker) {
         rider.groundMarker.visible = true;
-        rider.groundMarker.position.set(rider.x, 0, rider.z);
+        rider.groundMarker.position.set(rider.x, 0.06, rider.z);
         const pulse = 0.92 + Math.sin(time * 4.5) * 0.07;
         rider.groundMarker.scale.setScalar(pulse);
         rider.groundMarker.userData.ring.material.opacity = 0.75 + Math.sin(time * 4.5) * 0.18;
@@ -2178,7 +2159,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
         serkeHighlight.visible = false;
       } else {
         serkeHighlight.visible = true;
-        serkeHighlight.position.set(kokpar.mesh.position.x, 0, kokpar.mesh.position.z);
+        serkeHighlight.position.set(kokpar.mesh.position.x, 0.06, kokpar.mesh.position.z);
         // Pulse ring opacity
         const pulse = 0.55 + Math.sin(time * 3.5) * 0.15;
         serkeHighlight.userData.ring.material.opacity = pulse;
@@ -2277,6 +2258,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
     const h = container.offsetHeight;
     renderer.setSize(w, h, false);
     if (composer) composer.setSize(w, h);
+    dustSystem.setViewportHeight(renderer.domElement.height);
     camera.aspect = w / Math.max(h, 1);
     camera.updateProjectionMatrix();
   }
@@ -2334,11 +2316,40 @@ export function createKokparGame(container, onHudChange, options = {}) {
     keys.delete(key);
   }
 
+  const qualityGovernor = createQualityGovernor(qualityLevels, (nextQuality) => {
+    quality = nextQuality;
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, quality.pixelRatio);
+    renderer.setPixelRatio(pixelRatio);
+    composer?.setPixelRatio(pixelRatio);
+    if (bloomPass) bloomPass.enabled = Boolean(quality.bloom);
+    resize();
+  });
+
+  function renderScene() {
+    if (composer && quality.composer) composer.render();
+    else renderer.render(scene, camera);
+  }
+
+  function updateAmbientAudio(dt) {
+    const playerRiding = !match.over && !isSpectator;
+    const speedRatio = playerRiding ? clamp(Math.hypot(player.vx, player.vz) / Math.max(player.maxSpeed, 1), 0, 1) : 0;
+    updateHoofbeats(dt, speedRatio);
+
+    // The crowd warms up as the serke nears a goal and during a contest
+    let excitement = 0.4;
+    if (match.phase === "goal") excitement = 1;
+    else if (match.phase === "live" && !match.over) {
+      if (kokpar.contest.active) excitement = 0.7;
+      else if (kokpar.holder) excitement = 0.4 + 0.45 * clamp(1 - goalDistanceFor(kokpar.holder) / 45, 0, 1);
+    }
+    setCrowdIntensity(excitement);
+  }
+
   function frame(now) {
     if (isDestroyed) return;
 
     if (isPaused) {
-      renderer.render(scene, camera);
+      renderScene();
       animationFrame = requestAnimationFrame(frame);
       return;
     }
@@ -2346,13 +2357,14 @@ export function createKokparGame(container, onHudChange, options = {}) {
     readGamepad();
 
     const rawDt = clamp((now - lastFrameTime) / 1000, 0, 0.033);
+    if (assetsLoaded) qualityGovernor.sample(now - lastFrameTime);
     const inMountedDuel = isMountedContestParticipant(player);
     const dt = inMountedDuel ? rawDt * 0.6 : rawDt;
     const time = now / 1000;
     lastFrameTime = now;
 
     if (!assetsLoaded) {
-      renderer.render(scene, camera);
+      renderScene();
       animationFrame = requestAnimationFrame(frame);
       return;
     }
@@ -2393,7 +2405,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
                 playerGoals: match.playerGoals,
                 playerSteals: match.playerSteals,
                 playerContestsWon: match.playerContestsWon,
-                playerContestsLost: match.playerContestsLost
+                playerContestsLost: match.playerContestsLost,
+                possession: possessionShare(player.team)
               });
             }
             showMessage(winner, "Можно начать новый матч.", 999);
@@ -2409,6 +2422,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
         contactSystem.resolveRiderCollisions();
         updateKokpar(dt);
       }
+    } else {
+      coastRiders(dt);
     }
 
     match.messageTime = Math.max(0, match.messageTime - dt);
@@ -2421,23 +2436,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
     // Dust particles
     dustSystem.update(dt, riders);
 
-    // Audio: serke pickup
-    if (kokpar.holder !== lastKokparHolder) {
-      if (kokpar.holder?.human) playGrabSound();
-      lastKokparHolder = kokpar.holder;
-    }
-
-    // Hoofbeat audio — driven by player speed
-    if (player) {
-      const spd = Math.hypot(player.vx ?? 0, player.vz ?? 0);
-      const ratio = clamp(spd / Math.max(player.maxSpeed, 1), 0, 1);
-      if (ratio > 0.1) startHoofbeats(ratio);
-      else stopHoofbeats();
-      updateHoofbeats(ratio);
-    }
-
-    if (composer) composer.render();
-    else renderer.render(scene, camera);
+    updateAmbientAudio(dt);
+    renderScene();
 
     if (player.rhythmFeedback) {
       player.rhythmFeedbackAge = (player.rhythmFeedbackAge ?? 0) + rawDt;
@@ -2511,6 +2511,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
         kokpar.holder = nextHolder;
         if (nextHolder === player) {
           player.pickupPose = Math.max(player.pickupPose ?? 0, 0.85);
+          feedback.pickup(player.team, false, true);
         }
       }
     }
@@ -2571,10 +2572,16 @@ export function createKokparGame(container, onHudChange, options = {}) {
     };
   }
 
+  // rAF stops in a hidden tab, but the looping crowd would keep playing
+  function syncAudioPause() {
+    setAudioPaused(isPaused || document.hidden);
+  }
+
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(container);
   window.addEventListener("keydown", onKeyDown, { passive: false });
   window.addEventListener("keyup", onKeyUp);
+  document.addEventListener("visibilitychange", syncAudioPause);
 
   resize();
   updateStadiumPresentation();
@@ -2591,10 +2598,17 @@ export function createKokparGame(container, onHudChange, options = {}) {
     getLocalPlayerInput,
     setPaused(paused) {
       isPaused = paused;
+      syncAudioPause();
       if (!paused) lastFrameTime = performance.now();
     },
     setFeedbackEnabled(enabled) {
       feedback.setEnabled(enabled);
+      setAudioMuted(!enabled);
+    },
+    setSfxVolume(percent) {
+      const nextVolume = clamp(percent / 100, 0, 1);
+      setMasterVolume(nextVolume);
+      feedback.setVolume(nextVolume);
     },
     destroy() {
       isDestroyed = true;
@@ -2603,8 +2617,10 @@ export function createKokparGame(container, onHudChange, options = {}) {
       resizeObserver.disconnect();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      document.removeEventListener("visibilitychange", syncAudioPause);
       feedback.destroy();
       dustSystem.dispose();
+      arenaPresentation.dispose();
       destroyAudio();
       if (composer) composer.dispose();
       disposeObject3D(scene);

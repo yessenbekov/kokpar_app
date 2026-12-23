@@ -100,13 +100,6 @@ export function createHorseMesh(color, team, horseTypeId, coatId, equipment = {}
   const blanketMat = mkTierMat(equipTierOf("blanket"),  0.50);
   const bridleMat  = mkTierMat(equipTierOf("bridle"),   0.48);
   const legWrapMat = mkTierMat(equipTierOf("legWraps"), 0.50);
-  const dustMaterial = new THREE.MeshStandardMaterial({
-    color: "#c8a050",
-    transparent: true,
-    opacity: 0.32,
-    roughness: 1,
-    depthWrite: false
-  });
   const skinMaterial = new THREE.MeshStandardMaterial({ color: "#e4b482", roughness: 0.62 });
 
   const body = new THREE.Mesh(new THREE.SphereGeometry(1.8, 24, 14), horseMaterial);
@@ -354,28 +347,6 @@ export function createHorseMesh(color, team, horseTypeId, coatId, equipment = {}
   }
   group.userData.arms = arms;
   group.userData.upperBody = upperBody;
-
-  const dust = new THREE.Group();
-  for (const [x, z, scale, baseY] of [
-    [-2.3, -0.55, 1.4, 0.38],
-    [-2.75, 0.12, 1.1, 0.28],
-    [-2.1, 0.58, 0.9, 0.22],
-    [-1.5, -0.78, 0.72, 0.18],
-    [-1.45, 0.78, 0.72, 0.18],
-    [-3.2, -0.22, 0.85, 0.32],
-    [-1.1, 0.1, 0.6, 0.12]
-  ]) {
-    const puffMaterial = dustMaterial.clone();
-    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.68 * scale, 8, 5), puffMaterial);
-    puff.position.set(x, baseY, z);
-    puff.scale.y = 0.45;
-    puff.userData.baseScale = scale;
-    puff.userData.baseY = baseY;
-    dust.add(puff);
-  }
-  dust.visible = false;
-  group.add(dust);
-  group.userData.dust = dust;
 
   group.traverse((node) => {
     if (node.isMesh) {

@@ -39,8 +39,6 @@ export function createCameraSystem({ camera, player, kokpar, match, contestCandi
   }
 
   function updateCamera(dt) {
-    const CONTEST_RADIUS = 5.4;
-
     if (introTimer > 0) {
       introTimer -= dt;
       const progress = 1 - Math.max(introTimer, 0) / INTRO_DURATION;
@@ -98,7 +96,7 @@ export function createCameraSystem({ camera, player, kokpar, match, contestCandi
       const mounted = kokpar.contest.mode === "mounted";
       const focusRiders = mounted
         ? [kokpar.contest.holder, kokpar.contest.challenger].filter(Boolean)
-        : contestCandidates(CONTEST_RADIUS + 0.25);
+        : contestCandidates();
       const focusDivisor = focusRiders.length + 1;
       const focusX = (kokpar.x + focusRiders.reduce((total, rider) => total + rider.x, 0)) / focusDivisor;
       const focusZ = (kokpar.z + focusRiders.reduce((total, rider) => total + rider.z, 0)) / focusDivisor;

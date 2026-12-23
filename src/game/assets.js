@@ -5,6 +5,7 @@ import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.j
 import { COLORS } from "./constants.js";
 import { coatPresetById } from "./horseTypes.js";
 import { horseTypeById } from "./horseTypes.js";
+import { applyHorseDetails, prepareHorseDetails } from "./horseDetails.js";
 
 const MODEL_MANIFEST_URL = "./models/manifest.json";
 
@@ -57,6 +58,36 @@ function prepareScene(root) {
     node.castShadow = true;
     node.receiveShadow = true;
   });
+}
+
+// The rider models sit with their legs inside the horse. Bends the legs outwards from the hip so the
+// boots rest on its flanks, and tones down the baked glow that turned the boots pure white.
+function seatRider(prototype) {
+  if (!prototype) return prototype;
+  prototype.scene.updateMatrixWorld(true);
+  prototype.scene.traverse((node) => {
+    if (!node.isMesh) return;
+    if (node.material?.emissiveMap) node.material.emissiveIntensity = 0.35;
+    // Exported as metal, which renders almost black where there is no environment map (mobile)
+    if (node.material) node.material.metalness = 0;
+    if (node.isSkinnedMesh) return;
+
+    const source = node.geometry.attributes.position;
+    const positions = new Float32Array(source.count * 3);
+    const toLocal = node.matrixWorld.clone().invert();
+    const vertex = new THREE.Vector3();
+    for (let i = 0; i < source.count; i += 1) {
+      vertex.fromBufferAttribute(source, i).applyMatrix4(node.matrixWorld);
+      const belowHip = 1 - THREE.MathUtils.smoothstep(vertex.y, -0.45, -0.08);
+      const fromCenter = THREE.MathUtils.smoothstep(Math.abs(vertex.x), 0.03, 0.22);
+      vertex.x += Math.sign(vertex.x) * 0.2 * belowHip * fromCenter;
+      vertex.applyMatrix4(toLocal).toArray(positions, i * 3);
+    }
+    node.geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    node.geometry.computeBoundingSphere();
+    node.geometry.computeBoundingBox();
+  });
+  return prototype;
 }
 
 async function loadTeamRiderPrototype(entry) {
@@ -217,40 +248,6 @@ function legPhaseFor(key) {
   return key === "fl" || key === "br" ? 0 : Math.PI;
 }
 
-function addRiderDustPuffs(root) {
-  const dustMaterial = new THREE.MeshStandardMaterial({
-    color: "#c8a050",
-    transparent: true,
-    opacity: 0.32,
-    roughness: 1,
-    depthWrite: false
-  });
-  const dust = new THREE.Group();
-  dust.name = "asset_dust";
-
-  for (const [x, z, scale, baseY] of [
-    [-2.3, -0.55, 1.4, 0.38],
-    [-2.75, 0.12, 1.1, 0.28],
-    [-2.1,  0.58, 0.9, 0.22],
-    [-1.5, -0.78, 0.72, 0.18],
-    [-1.45, 0.78, 0.72, 0.18],
-    [-3.2, -0.22, 0.85, 0.32],
-    [-1.1,  0.10, 0.60, 0.12]
-  ]) {
-    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.68 * scale, 8, 5), dustMaterial.clone());
-    puff.name = `asset_dust_puff_${dust.children.length + 1}`;
-    puff.position.set(x, baseY, z);
-    puff.scale.y = 0.45;
-    puff.userData.baseScale = scale;
-    puff.userData.baseY = baseY;
-    dust.add(puff);
-  }
-
-  dust.visible = false;
-  root.add(dust);
-  root.userData.dust = dust;
-}
-
 function hydrateRiderModelControls(root) {
   const legNodes = [];
   const wrapByKey = new Map();
@@ -319,7 +316,6 @@ function hydrateRiderModelControls(root) {
     });
   }
 
-  addRiderDustPuffs(root);
 }
 
 export function createGameAssetPipeline() {
@@ -345,13 +341,14 @@ export function createGameAssetPipeline() {
       loadOptionalModel(manifest.riderHorse),
       loadOptionalModel(manifest.horse),
       loadOptionalModel(manifest.rider),
-      loadTeamRiderPrototype(manifest.riderBlue),
-      loadTeamRiderPrototype(manifest.riderRed),
+      loadTeamRiderPrototype(manifest.riderBlue).then(seatRider),
+      loadTeamRiderPrototype(manifest.riderRed).then(seatRider),
       loadOptionalModel(manifest.serke),
       loadOptionalModel(manifest.kazan)
     ]);
 
     pipeline.prototypes = { horse, rider, riderHorse, riderBlue, riderRed, serke, kazan };
+    pipeline.horseDetails = horse ? prepareHorseDetails(horse.scene) : null;
     pipeline.ready = true;
     return pipeline;
   });
@@ -410,6 +407,12 @@ export function createRiderModelInstance(assetPipeline, rider) {
         const n = node.name.toLowerCase();
         node.material = (n.includes("hair") || n.includes("mane")) ? hairMat : horseMat;
       });
+      if (assetPipeline.horseDetails) {
+        applyHorseDetails(horsePart, assetPipeline.horseDetails, {
+          coatId: rider.coatId ?? horseTypeById(rider.horseType).defaultCoatId,
+          team: rider.team
+        });
+      }
 
       if (!riderPrototype && !teamRiderPrototype) {
         const saddleX = 0.9;
@@ -469,7 +472,7 @@ export function createRiderModelInstance(assetPipeline, rider) {
     }
   }
 
-  tintRiderModel(group, rider);
+  if (!assetPipeline.horseDetails) tintRiderModel(group, rider);
 
   if (teamRiderPrototype) {
     const riderPart = clonePrototype(teamRiderPrototype);

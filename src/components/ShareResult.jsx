@@ -6,7 +6,7 @@ import { X } from "lucide-react";
    Props:
      visible     — boolean, show/hide
      onClose     — () => void
-     result      — { won, scoreBlue, scoreRed, goals, tackles,
+     result      — { won, draw, scoreBlue, scoreRed, goals, tackles,
                      possession, goalType, teamSize, matchMinutes }
      riderName   — string
      horseName   — string
@@ -31,6 +31,7 @@ export function ShareResult({ visible, onClose, result, riderName = "", horseNam
 
   const {
     won = false,
+    draw = false,
     scoreBlue = 0,
     scoreRed = 0,
     goals = 0,
@@ -53,7 +54,7 @@ export function ShareResult({ visible, onClose, result, riderName = "", horseNam
       hCanvas.height = canvasH;
       const ctx = hCanvas.getContext("2d");
       drawCard(ctx, CANVAS_W, canvasH, {
-        won, scoreBlue, scoreRed, goals, tackles, possession,
+        won, draw, scoreBlue, scoreRed, goals, tackles, possession,
         teamSize, matchMinutes, riderName, horseName, t
       });
 
@@ -64,7 +65,7 @@ export function ShareResult({ visible, onClose, result, riderName = "", horseNam
       pCtx.drawImage(hCanvas, 0, 0, PREVIEW_W, previewH);
     }
     render();
-  }, [visible, format, won, scoreBlue, scoreRed, goals, tackles, possession,
+  }, [visible, format, won, draw, scoreBlue, scoreRed, goals, tackles, possession,
       teamSize, matchMinutes, riderName, horseName]);
 
   if (!visible) return null;
@@ -238,7 +239,7 @@ export function ShareResult({ visible, onClose, result, riderName = "", horseNam
    Canvas drawing function — draws the full-resolution share card
    ────────────────────────────────────────────────────────────── */
 function drawCard(ctx, w, h, {
-  won, scoreBlue, scoreRed, goals, tackles, possession,
+  won, draw, scoreBlue, scoreRed, goals, tackles, possession,
   teamSize, matchMinutes, riderName, horseName, t
 }) {
   const isStory = h > w;
@@ -291,7 +292,7 @@ function drawCard(ctx, w, h, {
   const resultY = isStory ? h * 0.35 : h * 0.32;
 
   // Outcome label
-  const outcomeLabel = won ? "ЖЕҢІС · ПОБЕДА" : "ЖЕҢІЛІС · ПОРАЖЕНИЕ";
+  const outcomeLabel = won ? "ЖЕҢІС · ПОБЕДА" : draw ? "ТЕҢ ОЙЫН · НИЧЬЯ" : "ЖЕҢІЛІС · ПОРАЖЕНИЕ";
   ctx.save();
   ctx.font = `700 ${isStory ? 52 : 34}px Oswald, sans-serif`;
   ctx.textAlign = "center";
@@ -309,7 +310,7 @@ function drawCard(ctx, w, h, {
   ctx.restore();
 
   // Score
-  const scoreY = resultY + (isStory ? 140 : 90);
+  const scoreY = resultY + (isStory ? 210 : 138);
   const scoreSize = isStory ? 200 : 130;
   ctx.save();
   ctx.font = `600 ${scoreSize}px Oswald, sans-serif`;

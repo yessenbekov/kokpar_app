@@ -1,211 +1,211 @@
-// Procedural game audio via Web Audio API — no external files needed
+// Procedural game audio via Web Audio API — no external files needed.
+// Event sounds are triggered from feedback.js; hoofbeats and crowd are driven by the game loop.
+
+// Hits per gait cycle, as fractions of the cycle.
+const WALK_BEATS = [0, 0.25, 0.5, 0.75];
+const GALLOP_BEATS = [0, 0.17, 0.34]; // three quick beats, then the airborne pause
+const GALLOP_FROM_RATIO = 0.55;
+const HOOF_MIN_RATIO = 0.1;
+const CROWD_GAIN = 0.06;
 
 let ctx = null;
+let masterGain = null;
+let noiseBuffer = null;
+let volume = 1;
+let muted = false;
+let paused = false;
 
 function getCtx() {
-  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx) return ctx;
+  const AudioContextClass = window.AudioContext ?? window.webkitAudioContext;
+  if (!AudioContextClass) return null;
+
+  ctx = new AudioContextClass();
+  masterGain = ctx.createGain();
+  masterGain.gain.value = muted ? 0 : volume;
+  masterGain.connect(ctx.destination);
   return ctx;
 }
 
-function resume() {
-  const c = getCtx();
-  if (c.state === "suspended") c.resume();
+function getNoiseBuffer(c) {
+  if (noiseBuffer) return noiseBuffer;
+  noiseBuffer = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+  const data = noiseBuffer.getChannelData(0);
+  for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+  return noiseBuffer;
 }
 
-// master volume node
-let masterGain = null;
-function getMaster() {
+// One-shots are skipped while the context is suspended, otherwise they pile up and fire together on resume.
+function canPlay() {
+  return Boolean(ctx) && ctx.state === "running" && !muted && !paused;
+}
+
+function applyMasterGain() {
+  if (masterGain) masterGain.gain.setTargetAtTime(muted ? 0 : volume, ctx.currentTime, 0.02);
+}
+
+/** Browsers only start audio after a user gesture — call this from input handlers. */
+export function unlockAudio() {
   const c = getCtx();
-  if (!masterGain) {
-    masterGain = c.createGain();
-    masterGain.gain.value = 1.0;
-    masterGain.connect(c.destination);
-  }
-  return masterGain;
+  if (c && c.state === "suspended" && !paused) c.resume().catch(() => {});
 }
 
 export function setMasterVolume(v) {
-  getMaster().gain.value = Math.max(0, Math.min(1, v));
+  volume = Math.max(0, Math.min(1, v));
+  applyMasterGain();
 }
 
-// --- Hoofbeat ---
-let hoofInterval = null;
-let hoofGain = null;
+export function setAudioMuted(nextMuted) {
+  muted = nextMuted;
+  applyMasterGain();
+}
 
-export function startHoofbeats(speedRatio) {
-  resume();
-  const c = getCtx();
-  if (!hoofGain) {
-    hoofGain = c.createGain();
-    hoofGain.gain.value = 0;
-    hoofGain.connect(getMaster());
+export function setAudioPaused(nextPaused) {
+  paused = nextPaused;
+  if (!ctx) return;
+  if (paused) ctx.suspend().catch(() => {});
+  else ctx.resume().catch(() => {});
+}
+
+function playTone({ type, from, to, at = 0, duration, gain }) {
+  const start = ctx.currentTime + at;
+  const osc = ctx.createOscillator();
+  const envelope = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, start);
+  osc.frequency.exponentialRampToValueAtTime(to, start + duration);
+  envelope.gain.setValueAtTime(gain, start);
+  envelope.gain.exponentialRampToValueAtTime(0.001, start + duration);
+  osc.connect(envelope);
+  envelope.connect(masterGain);
+  osc.start(start);
+  osc.stop(start + duration + 0.03);
+}
+
+function playNoise({ filter, frequency, duration, gain, attack = 0.002, q = 0.8 }) {
+  const start = ctx.currentTime;
+  const source = ctx.createBufferSource();
+  const biquad = ctx.createBiquadFilter();
+  const envelope = ctx.createGain();
+  source.buffer = getNoiseBuffer(ctx);
+  source.loop = true;
+  biquad.type = filter;
+  biquad.frequency.value = frequency;
+  biquad.Q.value = q;
+  envelope.gain.setValueAtTime(0.001, start);
+  envelope.gain.exponentialRampToValueAtTime(gain, start + attack);
+  envelope.gain.exponentialRampToValueAtTime(0.001, start + duration);
+  source.connect(biquad);
+  biquad.connect(envelope);
+  envelope.connect(masterGain);
+  source.start(start, Math.random());
+  source.stop(start + duration + 0.03);
+}
+
+// --- Hoofbeats: stepped by the game loop, so they follow speed, slow motion and pause ---
+let hoofPhase = 0;
+
+function hoofHit(ratio, accent) {
+  const gain = (0.1 + ratio * 0.2) * accent;
+  const pitch = 82 + Math.random() * 22;
+  playTone({ type: "sine", from: pitch, to: 34, duration: 0.09, gain });
+  playNoise({ filter: "lowpass", frequency: 420 + ratio * 380, duration: 0.05, gain: gain * 0.5 });
+}
+
+export function updateHoofbeats(dt, speedRatio) {
+  if (speedRatio < HOOF_MIN_RATIO) {
+    hoofPhase = 0;
+    return;
   }
-  hoofGain.gain.setTargetAtTime(Math.min(speedRatio * 0.35, 0.35), c.currentTime, 0.3);
 
-  if (hoofInterval) return;
-  const BPM_BASE = 120;
-  function beatLoop() {
-    if (!hoofGain) return;
-    const bpm = BPM_BASE + speedRatio * 160;
-    const interval = (60 / bpm) * 1000;
-    singleHoof();
-    hoofInterval = setTimeout(beatLoop, interval);
-  }
-  beatLoop();
-}
+  const gallop = speedRatio >= GALLOP_FROM_RATIO;
+  const beats = gallop ? GALLOP_BEATS : WALK_BEATS;
+  const cyclesPerSecond = gallop ? 1.5 + speedRatio * 0.8 : 0.8 + speedRatio * 1.4;
+  const previous = hoofPhase;
+  const next = previous + dt * cyclesPerSecond;
 
-export function updateHoofbeats(speedRatio) {
-  if (!hoofGain) return;
-  const c = getCtx();
-  hoofGain.gain.setTargetAtTime(Math.min(speedRatio * 0.35, 0.35), c.currentTime, 0.15);
-}
-
-export function stopHoofbeats() {
-  if (hoofInterval) { clearTimeout(hoofInterval); hoofInterval = null; }
-  if (hoofGain) {
-    hoofGain.gain.setTargetAtTime(0, getCtx().currentTime, 0.4);
-  }
-}
-
-function singleHoof() {
-  try {
-    const c = getCtx();
-    const dur = 0.08;
-    const osc = c.createOscillator();
-    const g = c.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(80 + Math.random() * 20, c.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(30, c.currentTime + dur);
-    g.gain.setValueAtTime(0.8, c.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
-    osc.connect(g);
-    g.connect(hoofGain ?? getMaster());
-    osc.start(c.currentTime);
-    osc.stop(c.currentTime + dur);
-  } catch {}
-}
-
-// --- Serke pickup sound ---
-export function playGrabSound() {
-  resume();
-  try {
-    const c = getCtx();
-    const freqs = [440, 554, 659, 880];
-    freqs.forEach((freq, i) => {
-      const osc = c.createOscillator();
-      const g = c.createGain();
-      const t = c.currentTime + i * 0.06;
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.exponentialRampToValueAtTime(freq * 1.5, t + 0.15);
-      g.gain.setValueAtTime(0.18, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-      osc.connect(g);
-      g.connect(getMaster());
-      osc.start(t);
-      osc.stop(t + 0.35);
+  if (canPlay()) {
+    beats.forEach((beat, index) => {
+      const hit = (beat >= previous && beat < next) || beat + 1 < next;
+      if (hit) hoofHit(speedRatio, index === beats.length - 1 ? 1 : 0.78);
     });
-  } catch {}
-}
-
-// --- Goal scored ---
-export function playGoalSound() {
-  resume();
-  try {
-    const c = getCtx();
-    const notes = [523, 659, 784, 1047];
-    notes.forEach((freq, i) => {
-      const osc = c.createOscillator();
-      const g = c.createGain();
-      const t = c.currentTime + i * 0.12;
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      g.gain.setValueAtTime(0.25, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
-      osc.connect(g);
-      g.connect(getMaster());
-      osc.start(t);
-      osc.stop(t + 0.6);
-    });
-  } catch {}
+  }
+  hoofPhase = next % 1;
 }
 
 // --- Crowd ambience ---
 let crowdNode = null;
 let crowdGain = null;
+let crowdIntensity = 0;
 
-export function startCrowd(intensity = 0.5) {
-  resume();
+export function startCrowd(intensity = 0.4) {
   const c = getCtx();
-  if (crowdNode) return;
+  if (!c || crowdNode) return;
 
   crowdGain = c.createGain();
   crowdGain.gain.value = 0;
-  crowdGain.connect(getMaster());
-
-  // white noise source
-  const bufSize = c.sampleRate * 2;
-  const buf = c.createBuffer(1, bufSize, c.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+  crowdGain.connect(masterGain);
 
   crowdNode = c.createBufferSource();
-  crowdNode.buffer = buf;
+  crowdNode.buffer = getNoiseBuffer(c);
   crowdNode.loop = true;
 
-  // bandpass to sound like crowd murmur
-  const bp1 = c.createBiquadFilter();
-  bp1.type = "bandpass";
-  bp1.frequency.value = 320;
-  bp1.Q.value = 0.8;
+  // Two bandpass bands make white noise read as a distant murmur
+  for (const [frequency, q] of [[320, 0.8], [680, 1.2]]) {
+    const band = c.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = frequency;
+    band.Q.value = q;
+    crowdNode.connect(band);
+    band.connect(crowdGain);
+  }
 
-  const bp2 = c.createBiquadFilter();
-  bp2.type = "bandpass";
-  bp2.frequency.value = 680;
-  bp2.Q.value = 1.2;
-
-  crowdNode.connect(bp1);
-  crowdNode.connect(bp2);
-  bp1.connect(crowdGain);
-  bp2.connect(crowdGain);
   crowdNode.start();
-
-  crowdGain.gain.setTargetAtTime(intensity * 0.06, c.currentTime, 1.5);
+  crowdIntensity = intensity;
+  crowdGain.gain.setTargetAtTime(intensity * CROWD_GAIN, c.currentTime, 1.5);
 }
 
 export function setCrowdIntensity(intensity) {
-  if (!crowdGain) return;
-  crowdGain.gain.setTargetAtTime(intensity * 0.06, getCtx().currentTime, 0.5);
+  if (!crowdGain || Math.abs(intensity - crowdIntensity) < 0.04) return;
+  crowdIntensity = intensity;
+  crowdGain.gain.setTargetAtTime(intensity * CROWD_GAIN, ctx.currentTime, 0.5);
 }
 
-export function stopCrowd() {
-  if (crowdNode) { try { crowdNode.stop(); } catch {} crowdNode = null; }
+function stopCrowd() {
+  try { crowdNode?.stop(); } catch { /* already stopped */ }
+  crowdNode = null;
   crowdGain = null;
+  crowdIntensity = 0;
 }
 
-// --- Tackle impact ---
+// --- One-shot events ---
+export function playGrabSound() {
+  if (!canPlay()) return;
+  [440, 554, 659, 880].forEach((freq, i) => {
+    playTone({ type: "triangle", from: freq, to: freq * 1.5, at: i * 0.06, duration: 0.3, gain: 0.12 });
+  });
+}
+
+export function playGoalSound() {
+  if (!canPlay()) return;
+  [523, 659, 784, 1047].forEach((freq, i) => {
+    playTone({ type: "sine", from: freq, to: freq, at: i * 0.12, duration: 0.55, gain: 0.2 });
+  });
+  playNoise({ filter: "bandpass", frequency: 760, duration: 2.6, gain: 0.16, attack: 0.35 });
+}
+
 export function playTackleSound() {
-  resume();
-  try {
-    const c = getCtx();
-    const osc = c.createOscillator();
-    const g = c.createGain();
-    osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(120, c.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(40, c.currentTime + 0.2);
-    g.gain.setValueAtTime(0.4, c.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.25);
-    osc.connect(g);
-    g.connect(getMaster());
-    osc.start();
-    osc.stop(c.currentTime + 0.3);
-  } catch {}
+  if (!canPlay()) return;
+  playTone({ type: "triangle", from: 125, to: 40, duration: 0.24, gain: 0.4 });
+  playNoise({ filter: "lowpass", frequency: 900, duration: 0.12, gain: 0.22 });
 }
 
 export function destroyAudio() {
-  stopHoofbeats();
   stopCrowd();
-  if (ctx) { try { ctx.close(); } catch {} ctx = null; }
+  ctx?.close().catch(() => {});
+  ctx = null;
   masterGain = null;
-  hoofGain = null;
+  noiseBuffer = null;
+  hoofPhase = 0;
+  paused = false;
 }

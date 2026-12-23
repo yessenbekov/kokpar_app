@@ -77,14 +77,14 @@ export function createPlayerGroundMarker() {
   const group = new THREE.Group();
 
   const ringMat = new THREE.MeshBasicMaterial({
-    color: "#ff2020",
+    color: "#ffffff",
     transparent: true,
     opacity: 0.82,
     depthWrite: false,
     side: THREE.DoubleSide
   });
   const discMat = new THREE.MeshBasicMaterial({
-    color: "#ff3030",
+    color: "#ffffff",
     transparent: true,
     opacity: 0.22,
     depthWrite: false,

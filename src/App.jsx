@@ -313,6 +313,8 @@ export default function App() {
       nextSettings.horseBond = selectedHorse.bond ?? 0;
     }
 
+    if (key === "sfxVol") gameRef.current?.setSfxVolume?.(value);
+
     setSettings(nextSettings);
     setProfile((currentProfile) =>
       saveProfile({
@@ -326,6 +328,7 @@ export default function App() {
           matchMinutes: nextSettings.matchMinutes,
           teamSide: nextSettings.teamSide,
           difficulty: nextSettings.difficulty,
+          lightPreset: nextSettings.lightPreset,
           lang: nextSettings.lang,
           sfxVol: nextSettings.sfxVol,
           musicVol: nextSettings.musicVol,
@@ -355,6 +358,13 @@ export default function App() {
       (teamSide === "red" && scoreRed > scoreBlue);
 
     const fallbackReward = { won: playerWon, scoreBlue, scoreRed, xpGain: 0, coinsGain: 0, dailyBonusCoins: 0, leveledUp: false, newLevel: 1, horseName: "", playerGoals: 0, playerSteals: 0, playerContestsWon: 0, teamSide };
+    const matchInfo = {
+      draw: scoreBlue === scoreRed,
+      possession: event.possession ?? 50,
+      goalType: settingsSnapshot.goalType,
+      teamSize: settingsSnapshot.teamSize,
+      matchMinutes: settingsSnapshot.matchMinutes
+    };
     let reward = fallbackReward;
 
     try {
@@ -465,7 +475,7 @@ export default function App() {
       console.warn("handleMatchFinished error:", error);
     }
 
-    setMatchReward(reward);
+    setMatchReward({ ...reward, ...matchInfo });
   }
 
   function renameHorse(horseId, name) {
