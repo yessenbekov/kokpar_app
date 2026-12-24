@@ -25,7 +25,6 @@ import { MatchReward } from "./components/MatchReward.jsx";
 import { TutorialHints } from "./components/TutorialHints.jsx";
 import { MatchSetup } from "./components/MatchSetup.jsx";
 import { TouchControls } from "./components/TouchControls.jsx";
-import PwaInstallBanner from "./components/PwaInstallBanner.jsx";
 import { createKokparGame } from "./game/createKokparGame.js";
 import { playMenuClick } from "./app/uiSound.js";
 
@@ -944,8 +943,6 @@ export default function App() {
           onClose={() => closeRules(false)}
         />
       )}
-
-      <PwaInstallBanner enabled={isSetup && hasPlayed(profile)} />
     </main>
     </ErrorBoundary>
   );

@@ -15,6 +15,7 @@ import { makeLangT } from "../app/i18n.js";
 import { LANGUAGES } from "../app/language.js";
 import { Coins } from "./Coins.jsx";
 import { CoinChip, ScreenHead } from "./ScreenHead.jsx";
+import PwaInstallBanner from "./PwaInstallBanner.jsx";
 import { SettingsControls } from "./SettingsControls.jsx";
 
 export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, onHorseRename, onHorseDelete, onSettingChange, onStart, onQuickPlay, onShowRules, onRiderRename, onBuyItem, onBuyHorse, onEquipItem, onListItem, onCancelListing, onPurchase, onEquipFromInventory, sold, onSoldSeen }) {
@@ -105,6 +106,7 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
 
             <div className="home-scene-card">
               <img src="./images/modes/home-bg.webp" alt="" className="home-scene-bg" />
+              {hasPlayed(profile) && <PwaInstallBanner t={t} />}
               <div className="home-scene-inner">
                 <div className="home-logo">{t("КОКПАР", "КӨКПАР", "KOKPAR", "КӨК БӨРҮ")}</div>
               </div>
