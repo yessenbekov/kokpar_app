@@ -7,6 +7,7 @@ import { Marketplace } from "./Marketplace.jsx";
 import { MatchHistory } from "./MatchHistory.jsx";
 import { OnlineRoomLobby } from "./OnlineRoomLobby.jsx";
 import { Shop } from "./Shop.jsx";
+import { itemById } from "../app/shopItems.js";
 import { hasPlayed } from "../app/firstMatch.js";
 import { hasRoomInvite } from "../app/matchConfig.js";
 import { AboutGame } from "./AboutGame.jsx";
@@ -34,7 +35,7 @@ function onlineStartLabel(lobbyState, t) {
   return t("Начать матч", "Матчты бастау", "Start match", "Матчты баштоо");
 }
 
-export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, onHorseRename, onHorseDelete, onSettingChange, onStart, onQuickPlay, onShowRules, onRiderRename, onBuyItem, onBuyHorse, onEquipItem, onListItem, onCancelListing, onPurchase, onEquipFromInventory }) {
+export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, onHorseRename, onHorseDelete, onSettingChange, onStart, onQuickPlay, onShowRules, onRiderRename, onBuyItem, onBuyHorse, onEquipItem, onListItem, onCancelListing, onPurchase, onEquipFromInventory, sold, onSoldSeen }) {
   const selectedHorse = profile.ownedHorses.find((horse) => horse.id === settings.horseId) ?? profile.ownedHorses[0];
   const selectedMode = gameModeById(settings.modeId);
   const onlineMode = selectedMode.id === "online_room";
@@ -151,6 +152,12 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
             </div>
 
             <div className="home-actions">
+              {sold && (
+                <div className="market-notice" role="status">
+                  <span>{t("На рынке купили", "Базарда сатылды", "Sold on the market", "Базарда сатылды")}: {sold.names.map((name) => itemById(name)?.name ?? name).join(", ")}. +{sold.total}<i className="coin" /></span>
+                  <button type="button" className="btn-line" onClick={onSoldSeen}>{t("Хорошо", "Жақсы", "OK", "Жакшы")}</button>
+                </div>
+              )}
               <button className="qm-play" type="button" onClick={onQuickPlay}>
                 {t("Играть", "Ойнау", "Play", "Ойноо")}
                 <small>
@@ -287,7 +294,10 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
                   signedIn={auth.status === "signed-in"}
                   onSignIn={onBackToLogin}
                   profile={profile}
+                  selectedHorse={selectedHorse}
                   listingDraft={listingDraft}
+                  onDraftClose={() => setListingDraft(null)}
+                  onGoToStable={() => setStableTab("stable")}
                   onListItem={handleListItem}
                   onCancelListing={onCancelListing}
                   onPurchase={onPurchase}

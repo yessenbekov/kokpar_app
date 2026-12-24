@@ -8,7 +8,7 @@ import { gameModeById } from "./app/gameModes.js";
 import { makeLangT } from "./app/i18n.js";
 import { initialLanguage, saveLanguage } from "./app/language.js";
 import { hasRoomInvite, makeInitialHud, readUrlSettings, shouldAutoStart } from "./app/matchConfig.js";
-import { createListing, cancelListing, purchaseListing } from "./app/marketplaceStore.js";
+import { claimMarketPayouts, createListing, cancelListing, purchaseListing } from "./app/marketplaceStore.js";
 import { onlineMatchStore } from "./app/onlineMatches.js";
 import { createOnlineMatchSync } from "./app/onlineMatchSync.js";
 import { matchHistoryStore } from "./app/matchHistoryStore.js";
@@ -53,6 +53,8 @@ export default function App() {
   const [rules, setRules] = useState(null); // "start" leads into the match, "menu" back to the menu
   const [matchReward, setMatchReward] = useState(null);
   const [syncStatus, setSyncStatus] = useState("idle");
+  const [sold, setSold] = useState(null); // { total, names } of our offers other players bought
+  const serverCoinsRef = useRef(Promise.resolve());
   const [isPortrait, setIsPortrait] = useState(() => window.innerWidth < window.innerHeight && window.innerWidth < 1024);
   const [showRotateHint, setShowRotateHint] = useState(false);
   const { authState, needsOnboarding, completeOnboarding, signInWithPassword, signInWithGoogle, signUp, resetPassword, signInWithEmail, signOut, syncProfile, applyMatchReward } = useSupabaseProfile({
@@ -620,6 +622,16 @@ export default function App() {
       });
       playerProfileStore.save(nextProfile);
       setProfile(nextProfile);
+      const mount = nextProfile.ownedHorses.find((h) => h.id === nextProfile.selectedHorseId) ?? nextProfile.ownedHorses[0];
+      setSettings((s) => ({
+        ...s,
+        horseId: mount.id,
+        horseType: mount.typeId,
+        horseName: mount.name,
+        horseCoatId: mount.coatId,
+        horseLevel: mount.level,
+        horseBond: mount.bond
+      }));
       syncProfile(nextProfile);
     } catch (err) {
       console.warn("create_listing failed", err);
@@ -627,35 +639,62 @@ export default function App() {
     }
   }
 
+  // Two parallel updates of the coins could count a sale twice
+  function oneAtATime(task) {
+    const run = serverCoinsRef.current.then(task);
+    serverCoinsRef.current = run.catch(() => {});
+    return run;
+  }
+
+  // Collects the coins for what was sold while we were away or playing
+  const canCollect = authState.status === "signed-in" && authState.syncStatus === "synced" && !needsOnboarding && !activeSettings;
+  useEffect(() => {
+    if (!canCollect) return;
+    oneAtATime(async () => {
+      const { total, names } = await claimMarketPayouts();
+      if (!total) return;
+      const currentProfile = playerProfileStore.read();
+      setProfile(saveProfile({ ...currentProfile, coins: (currentProfile.coins ?? 0) + total }));
+      setSold({ total, names });
+    }).catch((err) => console.warn("claim_market_payouts failed", err));
+  }, [canCollect]);
+
+  // The server moves coins, horses and items itself. Taking its result keeps the level and the record of
+  // a bought horse; saving our own guess would replace it with a new one.
+  function takeStableFromServer() {
+    return oneAtATime(readStable);
+  }
+
+  async function readStable() {
+    const read = () => supabaseProfileStore.read();
+    const { status, profile: serverProfile } = await read().catch(read); // worth a second try
+    if (status !== "loaded") throw new Error("Profile is not available");
+    const { coins, inventory, ownedHorses, stableCapacity } = serverProfile;
+    setProfile(playerProfileStore.save({ ...playerProfileStore.read(), coins, inventory, ownedHorses, stableCapacity }));
+  }
+
   async function handleCancelListing(listingId) {
-    try {
-      await cancelListing(listingId);
-      const result = await supabaseProfileStore.read();
-      if (result.profile) {
-        const updated = playerProfileStore.save(result.profile);
-        setProfile(updated);
-      }
-    } catch (err) {
-      console.warn("cancel_listing failed", err);
-      throw err;
-    }
+    await cancelListing(listingId);
+    await takeStableFromServer();
   }
 
   async function handlePurchase(result, cost) {
-    const currentProfile = playerProfileStore.read();
-    const nextProfile = sanitizePlayerProfile({
-      ...currentProfile,
-      coins: Math.max(0, currentProfile.coins - cost),
-      inventory: result.item_type === "equipment"
-        ? [...(currentProfile.inventory ?? []), result.item_id]
-        : currentProfile.inventory ?? [],
-      ownedHorses: result.item_type === "horse"
-        ? [...currentProfile.ownedHorses, newOwnedHorse(result.horse_type_id, result.horse_name)]
-        : currentProfile.ownedHorses
-    });
-    playerProfileStore.save(nextProfile);
-    setProfile(nextProfile);
-    syncProfile(nextProfile);
+    try {
+      await takeStableFromServer();
+    } catch (err) {
+      // Already paid for: add it here, or the next save would remove it from the server
+      console.warn("reading the purchase failed", err);
+      const currentProfile = playerProfileStore.read();
+      const isHorse = result.item_type === "horse";
+      setProfile(saveProfile({
+        ...currentProfile,
+        coins: Math.max(0, currentProfile.coins - cost),
+        inventory: isHorse ? currentProfile.inventory ?? [] : [...(currentProfile.inventory ?? []), result.item_id],
+        ownedHorses: isHorse
+          ? [...currentProfile.ownedHorses, newOwnedHorse(result.horse_type_id, result.horse_name, result.horse_coat_id)]
+          : currentProfile.ownedHorses
+      }));
+    }
   }
 
   function handleEquipFromInventory(horseId, slotKey, itemId) {
@@ -795,6 +834,8 @@ export default function App() {
           onListItem={handleListItem}
           onCancelListing={handleCancelListing}
           onPurchase={handlePurchase}
+          sold={sold}
+          onSoldSeen={() => setSold(null)}
           onEquipFromInventory={handleEquipFromInventory}
         />
       )}

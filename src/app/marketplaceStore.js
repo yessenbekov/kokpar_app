@@ -50,3 +50,10 @@ export async function cancelListing(listingId) {
   });
   if (error) throw error;
 }
+
+// Coins for what other players bought from us; each sale is paid once
+export async function claimMarketPayouts() {
+  const { data, error } = await supabase.rpc("claim_market_payouts");
+  if (error) throw error;
+  return data; // { total, names }
+}

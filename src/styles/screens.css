@@ -324,3 +324,23 @@ button.set-row { cursor: pointer; }
     mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
   }
 }
+
+/* Player market: the same cards as in the shop */
+.market-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+.segments { display: flex; border: 1px solid rgba(255, 255, 255, .22); }
+.segments button { min-height: 42px; padding: 0 16px; border: 0; background: none; color: rgba(255, 255, 255, .78); font: 600 15px/1 Oswald, sans-serif; cursor: pointer; }
+.segments button.active { background: rgba(255, 255, 255, .16); color: #fff; }
+.segments button:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+.shop-card header .lot-price { display: inline-flex; align-items: center; margin-left: auto; color: #fff; font: 600 21px/1.1 Oswald, sans-serif; }
+.lot-error { margin: 0; color: #ff9c90; font: 600 14px/1.35 Manrope, sans-serif; }
+.market-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px solid var(--ef-gold); color: #fff; font: 600 15px/1.35 Manrope, sans-serif; }
+.market .empty { margin: 32px auto; }
+.sell-overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 12px; background: rgba(8, 5, 3, .8); }
+.sell-overlay .pm { border: 1px solid rgba(255, 255, 255, .18); overflow-y: auto; }
+.sell-overlay .pm > h2 { font-size: 25px; }
+.sell-price { display: flex; align-items: center; gap: 10px; color: #fff; font: 600 16px/1 Manrope, sans-serif; }
+.sell-price input { flex: 1; min-width: 0; height: 52px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 0; background: rgba(0, 0, 0, .35); color: #fff; font: 600 22px/1 Oswald, sans-serif; }
+.market .shop-card header { display: grid; grid-template-columns: 1fr auto; }
+.market .shop-card header .lot-price { grid-area: 1 / 2; }
+.market .shop-card header strong { overflow-wrap: anywhere; }
+.btn-gold:disabled .coin { background: radial-gradient(circle, #f7b53c 0 38%, #a86405 40% 52%, #f7b53c 54%); }
