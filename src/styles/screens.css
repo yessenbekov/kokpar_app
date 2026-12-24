@@ -305,3 +305,22 @@ button.set-row { cursor: pointer; }
 .shop .pm-pair { display: flex; flex-wrap: wrap-reverse; }
 .shop .pm-pair button { flex: 1 0 auto; padding: 0 10px; white-space: nowrap; }
 .coats { display: grid; grid-template-columns: repeat(auto-fit, 44px); }
+
+/* Home picture: full strength, no stripes; the shade under the title spans the whole width */
+.setup-panel:has(.home-profile-row) .home-scene-card { margin: 0; border: 0; background: #0a0704; }
+.home-scene-card .home-scene-bg {
+  opacity: 1;
+  filter: brightness(1.2) contrast(1.06) saturate(1.12);
+}
+.home-scene-card .home-scene-inner {
+  align-self: stretch;
+  align-items: center;
+  width: 100%;
+  background: linear-gradient(to top, #0a0704 0%, rgba(10, 7, 4, .55) 20%, transparent 48%);
+}
+@media (min-width: 900px) and (min-height: 600px) {
+  .home-scene-card .home-scene-bg {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+    mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+  }
+}
