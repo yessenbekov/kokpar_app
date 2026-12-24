@@ -56,8 +56,10 @@ import {
   setCrowdIntensity,
   setMasterVolume,
   startCrowd,
-  updateHoofbeats
+  updateHoofbeats,
+  updateHorseVoices
 } from "./gameAudio.js";
+import { fetchSamples } from "./soundSamples.js";
 
 const KOKPAR_START = { x: 0, z: -14.5 };
 const CENTER_MARK = { x: 0, z: 0 };
@@ -268,7 +270,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
   // Audio
   setMasterVolume(sfxVolume);
   setAudioMuted(options.feedbackEnabled === false);
-  if (!isMobile) startCrowd(0.4);
+  fetchSamples(options.venue);
+  startCrowd(options.venue);
 
   if (isMobile) {
     scene.traverse((obj) => {
@@ -1454,7 +1457,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
   }
 
   function scoreGoal(team) {
-    feedback.goal(team);
+    feedback.goal(gameSettings.goalType === "kazan");
     match[team] += 1;
     match.phase = "goal";
     match.goalPause = GOAL_CELEBRATION_SECONDS;
@@ -1569,6 +1572,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
   function finishMatch() {
     match.over = true;
+    feedback.whistle();
     const winner = match.blue === match.red ? "Ничья" : match.blue > match.red ? "Синие победили" : "Красные победили";
     if (!match.finishEventSent) {
       match.finishEventSent = true;
@@ -1896,7 +1900,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
       }
 
       if (kokpar.y <= LOOSE_SERKE_HEIGHT) {
-        const missedByHuman = kokpar.lastThrowHuman && !kokpar.passTarget;
+        const wasShot = Boolean(kokpar.flightTeam) && !kokpar.passTarget;
+        const missedByHuman = wasShot && kokpar.lastThrowHuman;
 
         kokpar.y = LOOSE_SERKE_HEIGHT;
         kokpar.vy = 0;
@@ -1910,6 +1915,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
         resetThrowCharge();
         kokpar.looseCooldown = 0.42;
 
+        feedback.serkeLanded();
+        if (wasShot) feedback.miss();
         if (missedByHuman) {
           showMessage("Мимо", "Серке упал на поле. Можно бороться за подбор.", 1.2);
         }
@@ -2019,7 +2026,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
       sprinting: match.phase === "live" && Boolean(rider.sprinting),
       speedRatio: Math.hypot(rider.vx, rider.vz) / Math.max(rider.maxSpeed, 1),
       human: rider.human,
-      dt
+      dt,
+      onStrike: rider === player ? feedback.whip : undefined
     });
     poseRiderRig(rig, {
       side,
@@ -2517,10 +2525,14 @@ export function createKokparGame(container, onHudChange, options = {}) {
     else renderer.render(scene, camera);
   }
 
+  const cameraRight = new THREE.Vector3();
+
   function updateAmbientAudio(dt) {
-    const playerRiding = !match.over && !isSpectator;
-    const speedRatio = playerRiding ? clamp(Math.hypot(player.vx, player.vz) / Math.max(player.maxSpeed, 1), 0, 1) : 0;
-    updateHoofbeats(dt, speedRatio);
+    const riding = !match.over && !isSpectator ? player : null;
+    // The camera is high above, so the ears are the player's own
+    cameraRight.setFromMatrixColumn(camera.matrixWorld, 0);
+    updateHoofbeats(dt, riders, riding, riding ?? kokpar, cameraRight);
+    if (!match.over) updateHorseVoices(dt);
 
     // The crowd warms up as the serke nears a goal and during a contest
     let excitement = 0.4;
@@ -2704,7 +2716,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       },
       roundStarted: startRound,
       goal(team, scorer) {
-        feedback.goal(team);
+        feedback.goal(gameSettings.goalType === "kazan");
         match.phase = "goal";
         match.goalTeam = team;
         match.goalScorer = scorer;
@@ -2747,8 +2759,10 @@ export function createKokparGame(container, onHudChange, options = {}) {
         } else if (!holder && before.holder && !kokpar.flightTeam) {
           feedback.impact(true);
           showMessage("Серке выбит!", "Он снова на земле.", 1.4);
-        } else if (!holder && before.flightTeam && !kokpar.flightTeam && before.scorer?.human) {
-          showMessage("Мимо", "Серке упал на поле. Можно бороться за подбор.", 1.2);
+        } else if (!holder && before.flightTeam && !kokpar.flightTeam) {
+          feedback.serkeLanded();
+          if (!before.passTarget) feedback.miss();
+          if (before.scorer?.human) showMessage("Мимо", "Серке упал на поле. Можно бороться за подбор.", 1.2);
         }
       },
       finished: finishMatch
@@ -2797,6 +2811,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
   window.addEventListener("keydown", onKeyDown, { passive: false });
   window.addEventListener("keyup", onKeyUp);
   document.addEventListener("visibilitychange", syncAudioPause);
+  // iPhones start sound only when a finger is lifted
+  window.addEventListener("touchend", feedback.prime, { passive: true });
 
   resize();
   updateStadiumPresentation();
@@ -2837,6 +2853,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("visibilitychange", syncAudioPause);
+      window.removeEventListener("touchend", feedback.prime);
       feedback.destroy();
       dustSystem.dispose();
       arenaPresentation.dispose();

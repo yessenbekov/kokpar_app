@@ -25,13 +25,14 @@ function Toggle({ label, value, onChange }) {
   );
 }
 
-/** Sound and control settings, the same in the menu and in the pause screen. */
-export function SettingsControls({ settings, t, onChange }) {
+/** Sound and control settings, the same in the menu and in the pause screen; only the menu can switch off its own sound. */
+export function SettingsControls({ settings, t, onChange, inMenu = false }) {
   const camera = settings.cameraMode ?? "broadcast";
   return (
     <>
       <div className="set-group">
         <Slider label={t("Громкость", "Дыбыс", "Volume", "Үн")} value={settings.sfxVol ?? 78} min={0} onChange={(value) => onChange("sfxVol", value)} />
+        {inMenu && <Toggle label={t("Звук в меню", "Мәзірдегі дыбыс", "Sound in the menu", "Менюдагы үн")} value={settings.menuSound !== false} onChange={(value) => onChange("menuSound", value)} />}
         <Toggle label={t("Вибрация", "Діріл", "Vibration", "Титирөө")} value={settings.vibration !== false} onChange={(value) => onChange("vibration", value)} />
         <Toggle label={t("Подсказки в матче", "Матчтағы кеңестер", "Hints in the match", "Матчтагы кеңештер")} value={settings.hints !== false} onChange={(value) => onChange("hints", value)} />
       </div>

@@ -38,6 +38,7 @@ export const DEFAULT_PLAYER_PROFILE = {
     lang: "ru",
     sfxVol: 78,
     musicVol: 42,
+    menuSound: true,
     vibration: true,
     cameraMode: "broadcast",
     leftHand: false,
@@ -151,6 +152,7 @@ function sanitizeMatchPreferences(value = {}) {
     lang: ["ru", "kz", "en", "ky"].includes(value.lang) ? value.lang : "ru",
     sfxVol: clampVol(value.sfxVol, 78),
     musicVol: clampVol(value.musicVol, 42),
+    menuSound: value.menuSound !== false,
     vibration: value.vibration !== false,
     // The old "tv" and "back" values never reached the game: everyone saw the TV camera
     cameraMode: ["wide", "chase", "overhead"].includes(value.cameraMode) ? value.cameraMode : "broadcast",

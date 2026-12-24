@@ -1,5 +1,7 @@
 import { TEAM } from "./constants.js";
-import { playGoalSound, playGrabSound, playTackleSound, unlockAudio } from "./gameAudio.js";
+import {
+  playDrop, playGoalSound, playGrabSound, playHit, playMiss, playStrap, playTackleSound, playWhip, playWhistle, playWhoosh, unlockAudio
+} from "./gameAudio.js";
 
 const BASE_GAIN = 0.34;
 
@@ -73,14 +75,16 @@ export function createMatchFeedback(initialEnabled = true, initialVolume = 1, vi
       if (enabled && masterGain && context) masterGain.gain.setTargetAtTime(BASE_GAIN * volume, context.currentTime, 0.02);
     },
     whistle() {
-      tone({ frequency: 860, endFrequency: 1180, duration: 0.1, gain: 0.16, type: "sine" });
-      tone({ frequency: 1060, endFrequency: 1340, duration: 0.2, gain: 0.18, type: "sine", delay: 0.11 });
+      if (!playWhistle()) {
+        tone({ frequency: 860, endFrequency: 1180, duration: 0.1, gain: 0.16, type: "sine" });
+        tone({ frequency: 1060, endFrequency: 1340, duration: 0.2, gain: 0.18, type: "sine", delay: 0.11 });
+      }
       vibrate(16);
     },
     pickup(team, strong = false, byPlayer = false) {
       if (byPlayer) {
         if (enabled) playGrabSound();
-      } else {
+      } else if (!playStrap(strong ? 0.38 : 0.28)) {
         const base = team === TEAM.blue ? 430 : 370;
         tone({ frequency: base, endFrequency: base * 1.32, duration: 0.11, gain: 0.14, type: "triangle" });
         if (strong) tone({ frequency: base * 1.18, endFrequency: base * 1.6, duration: 0.13, gain: 0.12, type: "triangle", delay: 0.08 });
@@ -88,34 +92,44 @@ export function createMatchFeedback(initialEnabled = true, initialVolume = 1, vi
       vibrate(strong ? [18, 28, 24] : 16);
     },
     contest() {
-      tone({ frequency: 185, endFrequency: 145, duration: 0.14, gain: 0.16, type: "sawtooth" });
+      if (!playStrap(0.5)) {
+        tone({ frequency: 185, endFrequency: 145, duration: 0.14, gain: 0.16, type: "sawtooth" });
+      }
       vibrate([18, 24, 18]);
     },
     impact(strong = false) {
       if (strong) {
         if (enabled) playTackleSound();
-      } else {
+      } else if (!playHit(false)) {
         tone({ frequency: 148, endFrequency: 64, duration: 0.11, gain: 0.12, type: "triangle" });
       }
       vibrate(strong ? [28, 32, 34] : 18);
     },
     bodyCheck() {
-      tone({ frequency: 118, endFrequency: 82, duration: 0.12, gain: 0.12, type: "triangle" });
-      tone({ frequency: 196, endFrequency: 128, duration: 0.16, gain: 0.09, type: "sawtooth", delay: 0.04 });
+      if (!playWhoosh(0.3, 0.8)) {
+        tone({ frequency: 118, endFrequency: 82, duration: 0.12, gain: 0.12, type: "triangle" });
+        tone({ frequency: 196, endFrequency: 128, duration: 0.16, gain: 0.09, type: "sawtooth", delay: 0.04 });
+      }
       vibrate(14);
     },
     throw() {
-      tone({ frequency: 310, endFrequency: 620, duration: 0.16, gain: 0.11, type: "triangle" });
+      if (!playWhoosh(0.45, 0.9)) {
+        tone({ frequency: 310, endFrequency: 620, duration: 0.16, gain: 0.11, type: "triangle" });
+      }
       vibrate(12);
     },
     pass() {
-      tone({ frequency: 560, endFrequency: 340, duration: 0.14, gain: 0.12, type: "triangle" });
-      tone({ frequency: 400, endFrequency: 240, duration: 0.10, gain: 0.07, type: "triangle", delay: 0.10 });
+      if (!playWhoosh(0.3, 1.15)) {
+        tone({ frequency: 560, endFrequency: 340, duration: 0.14, gain: 0.12, type: "triangle" });
+        tone({ frequency: 400, endFrequency: 240, duration: 0.10, gain: 0.07, type: "triangle", delay: 0.10 });
+      }
       vibrate(8);
     },
     passCatch() {
-      tone({ frequency: 520, endFrequency: 800, duration: 0.13, gain: 0.14, type: "triangle" });
-      tone({ frequency: 700, endFrequency: 960, duration: 0.11, gain: 0.10, type: "triangle", delay: 0.10 });
+      if (!playStrap(0.35)) {
+        tone({ frequency: 520, endFrequency: 800, duration: 0.13, gain: 0.14, type: "triangle" });
+        tone({ frequency: 700, endFrequency: 960, duration: 0.11, gain: 0.10, type: "triangle", delay: 0.10 });
+      }
       vibrate([10, 10, 14]);
     },
     countdown(n) {
@@ -126,12 +140,17 @@ export function createMatchFeedback(initialEnabled = true, initialVolume = 1, vi
       vibrate(n === 1 ? [22, 16, 22] : 16);
     },
     outOfBounds() {
-      tone({ frequency: 290, endFrequency: 180, duration: 0.16, gain: 0.15, type: "square" });
-      tone({ frequency: 240, endFrequency: 145, duration: 0.19, gain: 0.13, type: "square", delay: 0.18 });
+      if (!playWhistle(0.26)) {
+        tone({ frequency: 290, endFrequency: 180, duration: 0.16, gain: 0.15, type: "square" });
+        tone({ frequency: 240, endFrequency: 145, duration: 0.19, gain: 0.13, type: "square", delay: 0.18 });
+      }
       vibrate([20, 45, 20]);
     },
-    goal() {
-      if (enabled) playGoalSound();
+    whip: playWhip,
+    serkeLanded: playDrop,
+    miss: playMiss,
+    goal(kazan) {
+      if (enabled) playGoalSound(kazan);
       vibrate([36, 34, 66]);
     },
     destroy() {

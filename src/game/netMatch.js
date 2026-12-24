@@ -275,7 +275,7 @@ export function createNetMatch({ riders, kokpar, match, player, isGuest, people 
   function applySerke(row, snap) {
     const [x, z, y, vx, vz, vy, holderIndex, flight, passTarget, scorer] = row;
     const holder = at(holderIndex);
-    const previous = { holder: kokpar.holder, flightTeam: kokpar.flightTeam, scorer: kokpar.flightScorer };
+    const previous = { holder: kokpar.holder, flightTeam: kokpar.flightTeam, passTarget: kokpar.passTarget, scorer: kokpar.flightScorer };
     kokpar.holder = holder;
     kokpar.flightTeam = flight === 1 ? TEAM.blue : flight === 2 ? TEAM.red : null;
     kokpar.passTarget = at(passTarget);

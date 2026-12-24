@@ -276,7 +276,7 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
                     <button key={id} type="button" className={`qm-lang${id === lang ? " active" : ""}`} aria-pressed={id === lang} onClick={() => onSettingChange("lang", id)}>{name}</button>
                   ))}
                 </div>
-                <SettingsControls settings={settings} t={t} onChange={onSettingChange} />
+                <SettingsControls settings={settings} t={t} onChange={onSettingChange} inMenu />
 
                 {/* Account row — at bottom per design */}
                 <div className="settings-account-row">

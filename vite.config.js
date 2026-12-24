@@ -54,6 +54,16 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
         runtimeCaching: [
           {
+            // Match sounds: kept after the first match, so that they work offline too
+            urlPattern: /\/sounds\/.*\.(mp3|wav)$/,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "sounds-v1",
+              expiration: { maxEntries: 40 },
+              cacheableResponse: { statuses: [0, 200] }
+            }
+          },
+          {
             // GLB models — stale-while-revalidate: serve cache instantly, refresh in background
             urlPattern: /\/models\/.*\.glb$/,
             handler: "StaleWhileRevalidate",

@@ -108,9 +108,10 @@ function placeHandle({ root }, grip, stroke) {
 
 /**
  * Decides what the whip does this frame; call it before the rider is posed.
+ * `onStrike` is called at the moment the lash comes down.
  * Returns how the whip arm should move, or null when it stays on the reins.
  */
-export function stepWhip(rig, { carrying, side, reach, sprinting, speedRatio, human, dt }) {
+export function stepWhip(rig, { carrying, side, reach, sprinting, speedRatio, human, dt, onStrike }) {
   const { whip } = rig;
   if (!whip) return null;
 
@@ -137,7 +138,10 @@ export function stepWhip(rig, { carrying, side, reach, sprinting, speedRatio, hu
   }
 
   if (whip.strike > 0) {
+    const before = whip.strike;
     whip.strike = Math.max(0, whip.strike - dt);
+    const hitAt = STRIKE_SECONDS * 0.6;
+    if (before > hitAt && whip.strike <= hitAt) onStrike?.();
   } else {
     whip.pause -= dt;
     const urging = sprinting || (!human && speedRatio > FAST);

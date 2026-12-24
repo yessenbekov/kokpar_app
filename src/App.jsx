@@ -27,6 +27,7 @@ import { MatchSetup } from "./components/MatchSetup.jsx";
 import { TouchControls } from "./components/TouchControls.jsx";
 import { createKokparGame } from "./game/createKokparGame.js";
 import { playMenuClick } from "./app/uiSound.js";
+import { setMenuAmbience } from "./app/menuAmbience.js";
 
 const JOYSTICK_RADIUS = 46;
 
@@ -377,6 +378,7 @@ export default function App() {
           lang: nextSettings.lang,
           sfxVol: nextSettings.sfxVol,
           musicVol: nextSettings.musicVol,
+          menuSound: nextSettings.menuSound,
           vibration: nextSettings.vibration,
           cameraMode: nextSettings.cameraMode,
           leftHand: nextSettings.leftHand,
@@ -816,6 +818,12 @@ export default function App() {
   }, [needsOnboarding]);
 
   const isSetup = !activeSettings;
+  const menuVolume = isSetup && settings.menuSound !== false ? settings.sfxVol ?? 78 : 0;
+
+  useEffect(() => {
+    setMenuAmbience(menuVolume);
+  }, [menuVolume]);
+
   const menuT = makeLangT(settings.lang ?? "ru");
   const showAuthGate = isSetup && !setupEntered && authState.status !== "signed-in";
 
