@@ -63,6 +63,7 @@ export function createRiderMovement({
 
   function applyHorseControl(rider, direction, dt, options = {}) {
     const sprint = options.sprint ?? false;
+    rider.sprinting = sprint;
     const urgency = options.urgency ?? 1;
     const hasDirection = Boolean(direction);
     const speed = Math.hypot(rider.vx, rider.vz);

@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { TEAM } from "./constants.js";
+import { addWhip } from "./riderWhip.js";
 
 const TEAM_CLOTH = {
   [TEAM.blue]: { shirt: "#2277cf", vest: "#123f7d" },
@@ -300,4 +301,5 @@ export function dressRider(root, rig, { team, number }) {
     if (node.isSkinnedMesh) paintClothes(node.material, cloth, number);
   });
   addHelmet(rig.head, cloth);
+  addWhip(rig);
 }

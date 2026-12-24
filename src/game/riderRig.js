@@ -109,13 +109,15 @@ export function findRiderRig(root) {
 }
 
 const target = new THREE.Vector3();
+const chestTarget = new THREE.Vector3();
 const direction = new THREE.Vector3();
 const upperRest = new THREE.Vector3();
 const foreRest = new THREE.Vector3();
 const turn = new THREE.Quaternion();
 const IDENTITY = new THREE.Quaternion();
 
-function aimArm(rig, suffix, targetWorld, amount) {
+// aimAt is relative to the chest joint
+function aimArm(rig, suffix, aimAt, amount) {
   const arm = rig[`arm${suffix}`];
   const fore = rig[`fore${suffix}`];
   const sign = suffix === "L" ? -1 : 1;
@@ -124,9 +126,7 @@ function aimArm(rig, suffix, targetWorld, amount) {
   arm.scale.setScalar(1 + ARM_STRETCH * amount);
   if (amount <= 0) return;
 
-  target.copy(targetWorld);
-  arm.parent.worldToLocal(target);
-  direction.copy(target).sub(arm.position).normalize();
+  direction.copy(aimAt).sub(arm.position).normalize();
   upperRest.copy(fore.position).normalize();
   foreRest.set(HAND[0] * sign, HAND[1], HAND[2]).sub(target.fromArray(JOINTS[`fore${suffix}`].at)).normalize();
   arm.quaternion.copy(IDENTITY).slerp(turn.setFromUnitVectors(upperRest, direction), amount);
@@ -137,9 +137,10 @@ function aimArm(rig, suffix, targetWorld, amount) {
  * side: 1 leans to the rider's right, -1 to the left. lean: 0 sitting, 1 hanging down to the ground.
  * swing: -1 drawn back before a throw, 1 thrown forward after it.
  * reach: how much the hand on that side follows targetWorld.
+ * whipArm: { arm, target, amount } of the hand with the whip, or null.
  * legClamp: how much the leg on that side is wrapped over the serke, pressing it to the horse.
  */
-export function poseRiderRig(rig, { side, lean, reach, swing = 0, legClamp = 0, targetWorld }) {
+export function poseRiderRig(rig, { side, lean, reach, swing = 0, legClamp = 0, targetWorld, whipArm = null }) {
   const amount = clamp(lean, 0, 1);
   const turnSide = side * amount;
   const hips = JOINTS.hips.at;
@@ -153,8 +154,15 @@ export function poseRiderRig(rig, { side, lean, reach, swing = 0, legClamp = 0, 
 
   // The model faces +z, so its left is the rider's right
   const near = side > 0 ? "L" : "R";
-  aimArm(rig, near, targetWorld, clamp(reach, 0, 1));
-  aimArm(rig, near === "L" ? "R" : "L", targetWorld, 0);
+  const far = near === "L" ? "R" : "L";
+  const reachAmount = clamp(reach, 0, 1);
+  const reachAt = rig.chest.worldToLocal(chestTarget.copy(targetWorld));
+  const aim = (suffix, reaching) => {
+    if (reaching <= 0 && whipArm?.arm === suffix) aimArm(rig, suffix, whipArm.target, whipArm.amount);
+    else aimArm(rig, suffix, reachAt, reaching);
+  };
+  aim(near, reachAmount);
+  aim(far, 0);
 
   ["L", "R"].forEach((suffix) => {
     const grip = suffix === near ? side * legClamp : 0;

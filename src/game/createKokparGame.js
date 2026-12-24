@@ -32,6 +32,7 @@ import {
   updateSerkeLabel
 } from "./visualIndicators.js";
 import { poseRiderRig } from "./riderRig.js";
+import { stepWhip, swingLash } from "./riderWhip.js";
 import { clamp, distance2D, normalize2D, rotate2D, angleDelta, formatTime, forwardVector } from "./mathUtils.js";
 import { createArenaV2 } from "./arenaV2.js";
 import { THROW_PREVIEW_STEPS, THROW_READY_EXTRA_RADIUS, bounceOffKazan, createThrowSystem, stepFlight } from "./throwSystem.js";
@@ -1995,14 +1996,27 @@ export function createKokparGame(container, onHudChange, options = {}) {
     riderReachTarget.add(kokpar.mesh.position);
     if (!holding) rider.serkeClamp = approachClamp(rider.serkeClamp, 0, dt);
     const followThrough = holding ? 0 : clamp(rider.throwPose ?? 0, 0, 1);
+    const side = rider.leanSide ?? 1;
+    const reach = Math.max(clamp(rider.leanPose * (goal > 0 ? 5 : 2), 0, 1), followThrough, holding ? HOLD_REACH : 0);
+    const whipArm = stepWhip(rig, {
+      carrying: holding,
+      side,
+      reach,
+      sprinting: match.phase === "live" && Boolean(rider.sprinting),
+      speedRatio: Math.hypot(rider.vx, rider.vz) / Math.max(rider.maxSpeed, 1),
+      human: rider.human,
+      dt
+    });
     poseRiderRig(rig, {
-      side: rider.leanSide ?? 1,
+      side,
       lean: rider.leanPose,
-      reach: Math.max(clamp(rider.leanPose * (goal > 0 ? 5 : 2), 0, 1), followThrough, holding ? HOLD_REACH : 0),
+      reach,
+      whipArm,
       legClamp: serkeClampOf(rider),
       swing: followThrough - (holding ? rider.throwWindup ?? 0 : 0),
       targetWorld: riderReachTarget
     });
+    swingLash(rig, dt);
   }
 
   function poseSerke(time, dt) {
