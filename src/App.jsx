@@ -354,6 +354,7 @@ export default function App() {
           matchMinutes: nextSettings.matchMinutes,
           teamSide: nextSettings.teamSide,
           difficulty: nextSettings.difficulty,
+          venue: nextSettings.venue,
           lightPreset: nextSettings.lightPreset,
           lang: nextSettings.lang,
           sfxVol: nextSettings.sfxVol,

@@ -173,6 +173,7 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
                   selectedHorse={selectedHorse}
                   settings={settings}
                   onTeamChange={(teamSide) => onSettingChange("teamSide", teamSide)}
+                  onArenaChange={(venue) => onSettingChange("venue", venue)}
                   onBackToLogin={onBackToLogin}
                   onBack={goHome}
                   onRoomStart={onStart}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { onlineRoomStore } from "../app/onlineRooms.js";
 import { track } from "../app/analytics.js";
 import { makeLangT } from "../app/i18n.js";
-import { Choice } from "./MatchOptions.jsx";
+import { ArenaChoice, Choice } from "./MatchOptions.jsx";
 import { HorseThumb } from "./HorseThumb.jsx";
 
 // Everybody builds the same list, so each device knows who rides which horse
@@ -62,6 +62,7 @@ export function OnlineRoomLobby({
   selectedHorse,
   settings,
   onTeamChange,
+  onArenaChange,
   onBackToLogin,
   onBack,
   onRoomStart
@@ -668,6 +669,13 @@ export function OnlineRoomLobby({
               />
             </div>
           )}
+
+          <ArenaChoice
+            value={settings.venue}
+            t={t}
+            note={t("меняется только на твоём экране", "тек сенің экраныңда өзгереді", "changes on your screen only", "сенин экраныңда гана өзгөрөт")}
+            onChange={onArenaChange}
+          />
 
           <div className="rm-links">
             {!isSpectator && <button type="button" onClick={() => updateTeam("spectator")} disabled={busy || starting}>{t("Только смотреть", "Тек көру", "Just watch", "Жөн гана көрүү")}</button>}

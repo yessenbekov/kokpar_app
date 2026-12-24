@@ -40,6 +40,21 @@ export function Choice({ label, value, options, onChange, disabled = false }) {
   );
 }
 
+/** The field is the same everywhere, so each player may pick what they see. */
+export function ArenaChoice({ value, t, onChange, note = "" }) {
+  return (
+    <Choice
+      label={`${t("Арена", "Арена", "Arena", "Арена")}${note && ` · ${note}`}`}
+      value={value ?? "stadium"}
+      onChange={onChange}
+      options={[
+        { id: "stadium", name: t("Крытый стадион", "Жабық стадион", "Indoor stadium", "Жабык стадион") },
+        { id: "steppe", name: t("Степь", "Дала", "Steppe", "Талаа") }
+      ]}
+    />
+  );
+}
+
 /** Match settings: goal and difficulty first, the rest under "More". The start button never scrolls away. */
 export function MatchOptions({ settings, horse, t, onChange, onChangeHorse, onBack, onStart }) {
   const [more, setMore] = useState(false);
@@ -68,6 +83,7 @@ export function MatchOptions({ settings, horse, t, onChange, onChangeHorse, onBa
             { id: "circle", name: t("Круг", "Шеңбер", "Circle", "Тегерек"), hint: t("на земле, проще", "жерде, оңайырақ", "on the ground, easier", "жерде, оңоюраак") }
           ]}
         />
+        <ArenaChoice value={settings.venue} t={t} onChange={(value) => onChange("venue", value)} />
         <Choice
           label={t("Соперники", "Қарсыластар", "Opponents", "Атаандаштар")}
           value={settings.difficulty ?? "normal"}
@@ -104,7 +120,7 @@ export function MatchOptions({ settings, horse, t, onChange, onChangeHorse, onBa
                 { id: "red", name: t("Красные", "Қызылдар", "Red", "Кызылдар") }
               ]}
             />
-            <Choice
+            {settings.venue === "steppe" && <Choice
               label={t("Время дня", "Күн мезгілі", "Time of day", "Күндүн мезгили")}
               value={settings.lightPreset ?? "golden"}
               onChange={(value) => onChange("lightPreset", value)}
@@ -112,7 +128,7 @@ export function MatchOptions({ settings, horse, t, onChange, onChangeHorse, onBa
                 { id: "golden", name: t("Закат", "Күн батуы", "Sunset", "Күн батыш") },
                 { id: "midday", name: t("Полдень", "Түс", "Midday", "Түш") }
               ]}
-            />
+            />}
             <button type="button" className="mo-more" onClick={onChangeHorse}>
               <strong>{t("Конь", "Ат", "Horse", "Ат")}</strong>
               <span>{horse.name}</span>

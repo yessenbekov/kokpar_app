@@ -248,7 +248,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
   renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
 
-  const arenaPresentation = createArenaV2(scene, renderer, { preset: options.lightPreset === "midday" ? "noon" : options.lightPreset ?? "golden", isMobile });
+  const arenaPresentation = createArenaV2(scene, renderer, { venue: options.venue, preset: options.lightPreset === "midday" ? "noon" : options.lightPreset ?? "golden", isMobile });
 
   // Post-processing: bloom (desktop only to spare mobile battery)
   let composer = null;
@@ -670,7 +670,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
     match,
     contestCandidates,
     scoringGoalFor,
-    initialMode: options.cameraMode
+    initialMode: options.cameraMode,
+    minHeight: arenaPresentation.minCameraHeight
   });
 
   const {
@@ -2529,6 +2530,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       else if (kokpar.holder) excitement = 0.4 + 0.45 * clamp(1 - goalDistanceFor(kokpar.holder) / 45, 0, 1);
     }
     setCrowdIntensity(excitement);
+    arenaPresentation.setExcitement(excitement);
   }
 
   function frame(now) {

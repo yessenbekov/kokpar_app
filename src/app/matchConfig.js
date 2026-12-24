@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS = {
   horseType: DEFAULT_HORSE_TYPE_ID,
   teamSide: "blue",
   difficulty: "normal",
+  venue: "stadium",
   lightPreset: "golden"
 };
 
@@ -38,6 +39,7 @@ export function settingsFromProfile(profile = {}) {
     horseBond: selectedHorse.bond ?? 0,
     teamSide: preferences.teamSide === "red" ? "red" : "blue",
     difficulty: ["easy", "normal", "hard", "imba"].includes(preferences.difficulty) ? preferences.difficulty : DEFAULT_SETTINGS.difficulty,
+    venue: preferences.venue === "steppe" ? "steppe" : DEFAULT_SETTINGS.venue,
     lightPreset: ["golden", "midday"].includes(preferences.lightPreset) ? preferences.lightPreset : DEFAULT_SETTINGS.lightPreset,
     lang: preferences.lang ?? null,
     sfxVol: preferences.sfxVol ?? null,
@@ -119,6 +121,7 @@ export function readUrlSettings(profile) {
     horseBond: selectedHorse.bond ?? 0,
     teamSide: params.get("side") === "red" || params.get("teamSide") === "red" ? "red" : profileSettings.teamSide,
     difficulty: ["easy", "normal", "hard", "imba"].includes(params.get("difficulty")) ? params.get("difficulty") : profileSettings.difficulty,
+    venue: ["steppe", "stadium"].includes(params.get("venue")) ? params.get("venue") : profileSettings.venue,
     lightPreset: ["golden", "midday"].includes(params.get("lightPreset")) ? params.get("lightPreset") : profileSettings.lightPreset,
     lang: profileSettings.lang,
     sfxVol: profileSettings.sfxVol,

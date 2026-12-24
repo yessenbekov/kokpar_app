@@ -1,12 +1,13 @@
-// Арена v2 — Көкпар. Drop-in модуль: копировать в src/game/arenaV2.js БЕЗ изменений.
-// Единственная точка входа: createArenaV2(scene, renderer, { preset, isMobile }).
+// Арены: степь и крытый стадион (arenaStadium.js). Точка входа: createArenaV2(scene, renderer, { venue, preset, isMobile }).
 import * as THREE from "three";
 import { COLORS, GOAL_RADIUS, WORLD } from "./constants.js";
+import { canvasTexture, createBillboard, createCrowd, createGroundSponsor, SPONSORS, sponsorTexture } from "./arenaKit.js";
+import { createStadium } from "./arenaStadium.js";
 
 const W = WORLD.width, H = WORLD.height;
 export const GOAL_X = W / 2 - 18;
 export const FENCE_X = W / 2 + 14;
-export const SOUTH_Z = -H / 2 - 5.2;
+export const SOUTH_Z = -H / 2 - 14; // riders may leave the field by 10 m, and nobody should ride behind the boards
 export const NORTH_Z = H / 2 + 21;
 const GOLD = "#f0c347";
 
@@ -14,20 +15,13 @@ const GOLD = "#f0c347";
 export const LIGHT_PRESETS = {
   golden: { skyTop: "#1f6fc4", skyHorizon: "#f2dcb8", sunColor: "#ffc978", sunIntensity: 3.6, sunPos: [-150, 70, -70], hemiSky: "#ffe2b0", hemiGround: "#8c8a5a", hemiIntensity: 1.4, fogColor: "#e6cda6", fogNear: 280, fogFar: 950, exposure: 1.0, mountain: "#9a8aa0" },
   noon:   { skyTop: "#2468c8", skyHorizon: "#cfe4f4", sunColor: "#fff4dc", sunIntensity: 3.4, sunPos: [-70, 160, -50], hemiSky: "#e8f0ff", hemiGround: "#9a9a62", hemiIntensity: 1.6, fogColor: "#d6e0e4", fogNear: 280, fogFar: 950, exposure: 0.95, mountain: "#7d8aa8" },
+  stadium: { skyTop: "#dfe9ff", skyHorizon: "#39455c", sunColor: "#fff3e0", sunIntensity: 2.7, sunPos: [-45, 170, -60], hemiSky: "#dbe6ff", hemiGround: "#6b5a44", hemiIntensity: 1.7, fogColor: "#101725", fogNear: 150, fogFar: 520, exposure: 1.0 },
 };
 
 let seed = 7;
 const srand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const sr = (a, b) => a + srand() * (b - a);
 
-function canvasTexture(w, h, draw, repeat) {
-  const c = document.createElement("canvas"); c.width = w; c.height = h;
-  draw(c.getContext("2d"), w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); }
-  return t;
-}
 function blotches(ctx, w, h, n, colors, rMin, rMax, aMin, aMax) {
   for (let i = 0; i < n; i++) {
     ctx.globalAlpha = sr(aMin, aMax); ctx.fillStyle = colors[i % colors.length];
@@ -132,8 +126,7 @@ function addGroundGrain(material, strength, bumpRepeat) {
   material.customProgramCacheKey = () => `ground-grain-${strength}`;
 }
 
-export function createArenaGround(scene, { isMobile = false } = {}) {
-  seed = 7;
+function createSteppe(scene) {
   const grassTex = canvasTexture(512, 512, (c, w, h) => {
     c.fillStyle = "#a59c58"; c.fillRect(0, 0, w, h);
     blotches(c, w, h, 900, ["#8f8a48", "#b8ad66", "#9a9a52", "#c2b070"], 3, 26, .15, .4);
@@ -143,6 +136,11 @@ export function createArenaGround(scene, { isMobile = false } = {}) {
   const steppe = new THREE.Mesh(new THREE.CircleGeometry(900, 64), new THREE.MeshStandardMaterial({ name: "steppe", map: grassTex, roughness: 1 }));
   addGroundGrain(steppe.material, .5);
   steppe.rotation.x = -Math.PI / 2; steppe.receiveShadow = true; steppe.name = "steppe"; scene.add(steppe);
+}
+
+export function createArenaGround(scene, { isMobile = false, indoor = false } = {}) {
+  seed = 7;
+  if (!indoor) createSteppe(scene);
 
   const apronW = FENCE_X * 2 + 6, apronD = NORTH_Z - SOUTH_Z + 6;
   const apronTex = canvasTexture(1024, Math.round(1024 * apronD / apronW), (c, w, h) => {
@@ -207,7 +205,13 @@ export function createArenaGround(scene, { isMobile = false } = {}) {
   addGroundGrain(field.material, .42, isMobile ? null : [30, 20]);
   field.rotation.x = -Math.PI / 2; field.position.y = 0.04; field.receiveShadow = true; field.name = "field"; scene.add(field);
 
-  return createGrass(scene, { isMobile });
+  // Sponsors on the sand outside the lines, where the TV camera looks from
+  for (const [i, [x, z, w]] of [[0, 56, 46], [-52, 56, 34], [52, 56, 34]].slice(0, SPONSORS.length).entries()) {
+    const name = createGroundSponsor(SPONSORS[i], w, w / 7);
+    name.position.x = x; name.position.z = z; scene.add(name);
+  }
+
+  return indoor ? null : createGrass(scene, { isMobile });
 }
 
 /* ---------------- grass ---------------- */
@@ -282,37 +286,34 @@ export function createArenaFence(scene) {
 }
 
 /* ---------------- ad boards ---------------- */
-function boardTex(segs) {
-  return canvasTexture(2048, 128, (c, w, h) => {
-    const tot = segs.reduce((s, x) => s + x[3], 0); let x = 0;
-    for (const [label, bg, fg, flex] of segs) {
-      const sw = Math.round(flex / tot * w);
-      c.fillStyle = bg; c.fillRect(x, 0, sw, h);
-      const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "rgba(255,255,255,.18)"); g.addColorStop(.5, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.28)");
-      c.fillStyle = g; c.fillRect(x, 0, sw, h);
-      c.fillStyle = fg; c.font = "900 64px Arial"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(label, x + sw / 2, h / 2 + 4);
-      if (x) { c.fillStyle = "rgba(255,255,255,.5)"; c.fillRect(x, 0, 3, h); }
-      x += sw;
-    }
-    c.fillStyle = GOLD; c.fillRect(0, 0, w, 5); c.fillRect(0, h - 5, w, 5);
-  });
-}
+const BOARD_H = 2.8;
 export function createAdBoards(scene) {
-  const SP = { qt: ["QAZAQ TELECOM", "#1668b8", "#fff", 1.5], bg: ["BAIGE", "#f6f4ee", "#1a1008", 1], tl: ["TULPAR", "#c02020", "#fff8ec", 1], ad: ["ALTYN DALA", "#0f8a4c", "#fff", 1.1], ko: ["KOKPAR.ONLINE", "#1a1005", GOLD, 1.3] };
   const boards = new THREE.Group(); boards.name = "adBoards";
-  for (const b of [
-    { segs: [SP.qt, SP.bg, SP.ko, SP.tl, SP.ad], len: FENCE_X * 2 - 6, pos: [0, SOUTH_Z + 1.2], ry: 0 },
-    { segs: [SP.qt, SP.ko, SP.ad], len: H * .9, pos: [-FENCE_X + 1.2, 0], ry: Math.PI / 2 },
-    { segs: [SP.tl, SP.ko, SP.bg], len: H * .9, pos: [FENCE_X - 1.2, 0], ry: -Math.PI / 2 },
+  const faces = SPONSORS.map(sponsor => {
+    const map = sponsorTexture(sponsor, 1024, 128);
+    return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: "#ffffff", emissiveIntensity: .14, roughness: .55 });
+  });
+  for (const { first, len, pos, ry } of [
+    { first: 0, len: FENCE_X * 2 - 6, pos: [0, SOUTH_Z + 1.2], ry: 0 },
+    { first: 2, len: H, pos: [-FENCE_X + 1.2, 0], ry: Math.PI / 2 },
+    { first: 3, len: H, pos: [FENCE_X - 1.2, 0], ry: -Math.PI / 2 },
   ]) {
-    const g = new THREE.Group(); g.position.set(b.pos[0], .95, b.pos[1]); g.rotation.y = b.ry;
-    const tilt = new THREE.Group(); tilt.rotation.x = -.16; g.add(tilt);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(b.len + .2, 1.5, .14), M.woodDark); back.position.z = -.08; back.castShadow = true; tilt.add(back);
-    const map = boardTex(b.segs);
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(b.len, 1.4), new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: "#ffffff", emissiveIntensity: .12, roughness: .55 }));
-    face.position.z = .001; tilt.add(face);
+    const g = new THREE.Group(); g.position.set(pos[0], BOARD_H / 2 + .2, pos[1]); g.rotation.y = ry;
+    const tilt = new THREE.Group(); tilt.rotation.x = -.12; g.add(tilt);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(len + .3, BOARD_H + .2, .14), M.woodDark); back.position.z = -.08; back.castShadow = true; tilt.add(back);
+    const n = Math.round(len / (BOARD_H * 8)), w = len / n;
+    for (let i = 0; i < n; i++) {
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w - .12, BOARD_H), faces[(first + i) % faces.length]);
+      face.position.set((i + .5) * w - len / 2, 0, .001); tilt.add(face);
+    }
     boards.add(g);
   }
+  // Billboards behind the fence: at both ends of the far stand and along the sides
+  [[-74, SOUTH_Z - 6, .32], [74, SOUTH_Z - 6, -.32], [-FENCE_X - 6, -16, Math.PI / 2], [-FENCE_X - 6, 18, Math.PI / 2], [FENCE_X + 6, -16, -Math.PI / 2], [FENCE_X + 6, 18, -Math.PI / 2]].forEach(([x, z, ry], i) => {
+    const b = createBillboard(SPONSORS[(i + 1) % SPONSORS.length]); b.position.set(x, 7.6, z); b.rotation.y = ry;
+    for (const px of [-8, 8]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(.22, .26, 7.6, 8), M.woodDark); post.position.set(px, -3.9, -.3); post.castShadow = true; b.add(post); }
+    boards.add(b);
+  });
   scene.add(boards);
 }
 
@@ -331,8 +332,7 @@ export function createStands(scene, { isMobile = false } = {}) {
   const awningTex = canvasTexture(512, 64, (c, w, h) => { for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? "#efe4cc" : "#b8442f"; c.fillRect(i * 32, 0, 32, h); } });
   awningTex.wrapS = THREE.RepeatWrapping; awningTex.repeat.set(5, 1);
   const kzFlag = kzFlagTexture();
-  const crowdCols = ["#26384a", "#7d3029", "#ded1a8", "#2e5f62", "#b9852f", "#5a3a6a", "#e9e0cc", "#176d9f", "#bb3c31", "#3f5f2a"].map(c => new THREE.Color(c));
-  const skinCols = ["#c99a6e", "#a8774f", "#e0b48a", "#8d6040"].map(c => new THREE.Color(c));
+  const crowds = [];
   const per = isMobile ? 90 : 132;
   for (const [zEdge, dir] of [[NORTH_Z + 3, 1], [SOUTH_Z - 3, -1]]) {
     const g = new THREE.Group(); g.name = dir > 0 ? "standNorth" : "standSouth";
@@ -343,20 +343,13 @@ export function createStands(scene, { isMobile = false } = {}) {
     }
     const back = new THREE.Mesh(new THREE.BoxGeometry(L, rise * rows + 2.6, .4), M.standWood);
     back.position.set(0, (rise * rows + 2.6) / 2, zEdge + dir * (rows * step + .2)); back.castShadow = true; g.add(back);
-    const count = per * rows;
-    const bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(.55, .8, .4), new THREE.MeshStandardMaterial({ roughness: .95 }), count);
-    const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(.2, 8, 6), new THREE.MeshStandardMaterial({ roughness: .9 }), count);
-    bodies.name = "crowd"; heads.name = "crowdHeads"; bodies.castShadow = true;
-    const m = new THREE.Matrix4(); let k = 0;
+    const spots = [];
     for (let r = 0; r < rows; r++) for (let i = 0; i < per; i++) {
-      if (srand() < .1) { m.makeScale(0, 0, 0); bodies.setMatrixAt(k, m); heads.setMatrixAt(k, m); bodies.setColorAt(k, crowdCols[0]); heads.setColorAt(k, skinCols[0]); k++; continue; }
-      const x = -L / 2 + 1 + i * (L - 2) / per + sr(-.15, .15), y = rise * (r + 1), z = zEdge + dir * (r * step + step * .55);
-      const hh = sr(.9, 1.1);
-      m.compose(new THREE.Vector3(x, y + .4 * hh, z), new THREE.Quaternion(), new THREE.Vector3(1, hh, 1)); bodies.setMatrixAt(k, m);
-      m.makeTranslation(x, y + .8 * hh + .2, z); heads.setMatrixAt(k, m);
-      bodies.setColorAt(k, crowdCols[Math.floor(srand() * crowdCols.length)]); heads.setColorAt(k, skinCols[Math.floor(srand() * skinCols.length)]); k++;
+      if (srand() < .1) continue;
+      spots.push({ x: -L / 2 + 1 + i * (L - 2) / per + sr(-.15, .15), y: rise * (r + 1), z: zEdge + dir * (r * step + step * .55) });
     }
-    g.add(bodies, heads);
+    const crowd = createCrowd(spots, { castShadow: true });
+    g.add(crowd.group); crowds.push(crowd);
     const depth = rows * step + 1.4, topY = rise * rows + 5.2;
     const roof = new THREE.Mesh(new THREE.PlaneGeometry(L + 4, depth + 1.5), new THREE.MeshStandardMaterial({ name: "awning", map: awningTex, roughness: .9, side: THREE.DoubleSide }));
     roof.rotation.x = -Math.PI / 2 + dir * -.14; roof.position.set(0, topY - .5, zEdge + dir * depth / 2); roof.castShadow = true; g.add(roof);
@@ -375,10 +368,11 @@ export function createStands(scene, { isMobile = false } = {}) {
     }
     scene.add(g);
   }
+  return (t, excitement) => crowds.forEach(crowd => crowd.update(t, excitement));
 }
 
 /* ---------------- scoreboard (drop-in replacement for createStadiumScoreboardMesh) ---------------- */
-export function createScoreboardV2(scene) {
+export function createScoreboardV2(scene, hung = null) {
   const c = document.createElement("canvas"); c.width = 1024; c.height = 384;
   const ctx = c.getContext("2d");
   const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
@@ -396,10 +390,12 @@ export function createScoreboardV2(scene) {
   }
   update({});
   const group = new THREE.Group(); group.name = "scoreboard";
-  const fr = new THREE.Mesh(new THREE.BoxGeometry(27, 10, .6), M.woodDark); fr.castShadow = true; group.add(fr);
+  const fr = new THREE.Mesh(new THREE.BoxGeometry(27, 10, .6), M.woodDark); group.add(fr);
   const sc = new THREE.Mesh(new THREE.PlaneGeometry(25.2, 8.4), new THREE.MeshBasicMaterial({ map: texture })); sc.position.z = .31; group.add(sc);
-  for (const x of [-9.5, 9.5]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.6, 13, .6), M.woodDark); l.position.set(x, -11, 0); l.castShadow = true; group.add(l); }
-  group.position.set(0, 17.5, NORTH_Z + 18); group.rotation.y = Math.PI; scene.add(group);
+  // On the far side, where the TV camera looks. In the stadium it hangs, in the steppe it stands
+  if (!hung) for (const x of [-9.5, 9.5]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.6, 13, .6), M.woodDark); l.position.set(x, -11, 0); group.add(l); }
+  if (hung) group.position.set(hung.x, hung.y, hung.z); else group.position.set(0, 17.5, SOUTH_Z - 16);
+  scene.add(group);
   return { group, update };
 }
 
@@ -529,20 +525,26 @@ function createFlagWaver(scene) {
 }
 
 /* ---------------- entry point ---------------- */
-export function createArenaV2(scene, renderer, { preset = "golden", isMobile = false } = {}) {
+export function createArenaV2(scene, renderer, { venue = "stadium", preset = "golden", isMobile = false } = {}) {
+  const indoor = venue === "stadium";
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   scene.background = null;
   const { sky, uniforms } = createArenaSky(scene);
   const { hemi, sun } = createArenaLights(scene, { isMobile });
-  const updateGrass = createArenaGround(scene, { isMobile });
-  createArenaFence(scene);
-  createAdBoards(scene);
-  createStands(scene, { isMobile });
-  const scoreboard = createScoreboardV2(scene);
-  createYurts(scene);
-  const mountainMat = createMountains(scene);
+  const updateGrass = createArenaGround(scene, { isMobile, indoor });
+  let stadium = null, updateStands = null, mountainMat = null;
+  if (indoor) {
+    stadium = createStadium(scene, { fenceX: FENCE_X, southZ: SOUTH_Z, northZ: NORTH_Z, isMobile });
+  } else {
+    createArenaFence(scene);
+    createAdBoards(scene);
+    updateStands = createStands(scene, { isMobile });
+    createYurts(scene);
+    mountainMat = createMountains(scene);
+  }
+  const scoreboard = createScoreboardV2(scene, stadium?.scoreboard);
   const updateDust = createDust(scene, { isMobile });
   const waver = createFlagWaver(scene);
 
@@ -552,8 +554,9 @@ export function createArenaV2(scene, renderer, { preset = "golden", isMobile = f
     sun.color.set(p.sunColor); sun.intensity = p.sunIntensity; sun.position.set(...p.sunPos); sun.target.position.set(0, 0, 0);
     hemi.color.set(p.hemiSky); hemi.groundColor.set(p.hemiGround); hemi.intensity = p.hemiIntensity;
     scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
-    renderer.toneMappingExposure = p.exposure; mountainMat.color.set(p.mountain);
+    renderer.toneMappingExposure = p.exposure; mountainMat?.color.set(p.mountain);
     if (!isMobile) bakeSkyLight(p);
+    if (indoor) { sky.visible = false; scene.background = new THREE.Color("#0a0e16"); } // the sky only lent its light
   }
 
   // Light and reflections from the actual sky instead of a flat fill; mobile keeps the cheaper hemisphere light
@@ -568,12 +571,18 @@ export function createArenaV2(scene, renderer, { preset = "golden", isMobile = f
     scene.environment = skyLight.texture; scene.environmentIntensity = .7;
     hemi.intensity = p.hemiIntensity * .5;
   }
-  setPreset(preset);
+  setPreset(indoor ? "stadium" : preset);
+  let excitement = .4;
 
   return {
     scoreboard, sun, setPreset,
     refreshFlags: waver.collect, // вызвать после добавления ворот в сцену
-    update(dt, t) { updateDust(dt, t); waver.update(t); updateGrass(t); uniforms.time.value = t; },
+    minCameraHeight: stadium?.minCameraHeight,
+    setExcitement(value) { excitement = value; },
+    update(dt, t) {
+      updateDust(dt, t); waver.update(t); uniforms.time.value = t;
+      updateGrass?.(t); updateStands?.(t, excitement); stadium?.update(t, excitement);
+    },
     dispose() { skyLight?.dispose(); },
   };
 }
