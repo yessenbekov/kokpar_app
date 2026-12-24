@@ -22,6 +22,9 @@ function rosterFrom(players) {
     }));
 }
 
+const KEEP_ALIVE_MS = 60000;
+const CHECK_ROOM_MS = 30000;
+
 function roomCodeFromUrl() {
   if (typeof window === "undefined") return "";
   return onlineRoomStore.normalizeCode(new URLSearchParams(window.location.search).get("room"));
@@ -77,6 +80,11 @@ export function OnlineRoomLobby({
   const startedRoomRef = useRef("");
   const autoJoinedRef = useRef(false);
   const leavingRef = useRef(false);
+  const goneRef = useRef(false); // this screen is closed
+  const launchedRef = useRef(false); // closed because the match began
+  const roomRef = useRef(null);
+  const exitRef = useRef(null);
+  roomRef.current = room;
 
   const signedIn = auth.status === "signed-in";
   const t = makeLangT(settings?.lang ?? "ru");
@@ -124,18 +132,22 @@ export function OnlineRoomLobby({
     }
 
     if (!nextState.room && room && !leavingRef.current) {
-      // Room disappeared externally — host closed it
+      // The owner closed it, or was away for too long
+      setCountdown(null);
       setRoom(null);
       setPlayers([]);
       setCurrentUserId("");
       setJoinCode("");
       startedRoomRef.current = "";
-      setError(t("Хост закрыл комнату", "Хост бөлмені жапты", "Host closed the room"));
+      setError(isHost
+        ? t("Комната закрылась: тебя долго не было", "Бөлме жабылды: сен ұзақ болмадың", "The room was closed: you were away too long", "Бөлмө жабылды: сен көпкө болгон жоксуң")
+        : t("Создатель вышел, комната закрыта", "Бөлме иесі шықты, бөлме жабылды", "The owner left, the room is closed", "Бөлмө ээси чыкты, бөлмө жабылды"));
       return;
     }
 
     if (nextState.room && currentUserId && !nextState.players.some((p) => p.userId === currentUserId) && players.some((p) => p.userId === currentUserId)) {
       // Player disappeared from list but room is still open — kicked
+      setCountdown(null);
       setRoom(null);
       setPlayers([]);
       setCurrentUserId("");
@@ -149,6 +161,12 @@ export function OnlineRoomLobby({
     setPlayers(nextState.players);
     if (nextState.room) setError("");
   }
+  const hydrateRef = useRef(hydrate);
+  hydrateRef.current = hydrate;
+
+  function abandon(leftRoom) {
+    onlineRoomStore.leave(leftRoom).catch((leaveError) => console.warn("room was not left", leaveError));
+  }
 
   useEffect(() => {
     if (!room?.id) {
@@ -158,13 +176,13 @@ export function OnlineRoomLobby({
 
     let active = true;
     onlineRoomStore.fetch(room.id).then((nextState) => {
-      if (active) hydrate(nextState);
+      if (active) hydrateRef.current(nextState);
     }).catch((nextError) => {
       if (active) setError(nextError instanceof Error ? nextError.message : t("Ошибка комнаты", "Бөлме қатесі", "Room error"));
     });
 
     const unsubscribe = onlineRoomStore.subscribe(room.id, (nextState) => {
-      if (active) hydrate(nextState);
+      if (active) hydrateRef.current(nextState);
     });
 
     return () => {
@@ -172,6 +190,57 @@ export function OnlineRoomLobby({
       unsubscribe();
     };
   }, [room?.id]);
+
+  // Going back to the menu leaves the room; when the owner leaves, the room closes for everybody
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+      if (roomRef.current && !launchedRef.current) abandon(roomRef.current);
+    };
+  }, []);
+
+  // So does closing the page
+  useEffect(() => {
+    if (!room?.id || !currentUserId) return undefined;
+    const onPageHide = () => {
+      if (!launchedRef.current) exitRef.current?.();
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      exitRef.current = null;
+    };
+  }, [room?.id, currentUserId]);
+
+  // And if the owner's device simply dies, the room stops being renewed and is closed a little later
+  useEffect(() => {
+    if (!room?.id || !currentUserId || room.status !== "lobby") return undefined;
+    let active = true;
+    const beat = async () => {
+      try {
+        const exit = await onlineRoomStore.prepareExit(room, currentUserId); // the sign-in token gets renewed too
+        if (active) exitRef.current = exit;
+        const nextState = await onlineRoomStore.keepAlive(room, isHost);
+        if (active) hydrateRef.current(nextState);
+      } catch (beatError) {
+        console.warn("room check failed", beatError);
+      }
+    };
+    const onVisible = () => {
+      if (!document.hidden) beat();
+    };
+    beat();
+    const timer = setInterval(beat, isHost ? KEEP_ALIVE_MS : CHECK_ROOM_MS);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onVisible);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+    };
+  }, [room?.id, room?.status, currentUserId, isHost]);
 
   useEffect(() => {
     if (!currentPlayer) return;
@@ -211,7 +280,7 @@ export function OnlineRoomLobby({
 
     let active = true;
     onlineRoomStore.updatePlayer(room.id, nextHorse).then((nextState) => {
-      if (active) hydrate(nextState);
+      if (active) hydrateRef.current(nextState);
     }).catch((nextError) => {
       if (active) setError(nextError instanceof Error ? nextError.message : "Ошибка синхронизации игрока");
     });
@@ -231,6 +300,7 @@ export function OnlineRoomLobby({
   useEffect(() => {
     if (countdown === null) return;
     if (countdown === 0) {
+      launchedRef.current = true;
       onRoomStart?.(roomMatchSettings());
       return;
     }
@@ -256,6 +326,11 @@ export function OnlineRoomLobby({
 
     try {
       const nextState = await action();
+      // Went back while the room was still being created or joined
+      if (goneRef.current) {
+        if (nextState.room && !launchedRef.current) abandon(nextState.room);
+        return;
+      }
       hydrate(nextState);
     } catch (nextError) {
       const msg = nextError instanceof Error ? nextError.message : "Ошибка комнаты";
