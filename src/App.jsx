@@ -276,6 +276,25 @@ export default function App() {
     setGameTouchInput({ x: 0, z: 0, action: false });
   }
 
+  // Holding a button must steer the horse, not select text or bring up the browser's own menu
+  useEffect(() => {
+    if (!activeSettings) return undefined;
+    const holdsControl = (event) => event.target.closest?.(".touch-joystick, .touch-btn-serke, .touch-btn-dash, .viewport");
+    const onTouchStart = (event) => {
+      if (event.cancelable && holdsControl(event)) event.preventDefault();
+    };
+    const onContextMenu = (event) => event.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    document.documentElement.classList.add("in-match");
+    document.addEventListener("touchstart", onTouchStart, { passive: false });
+    document.addEventListener("contextmenu", onContextMenu);
+    return () => {
+      document.documentElement.classList.remove("in-match");
+      document.removeEventListener("touchstart", onTouchStart);
+      document.removeEventListener("contextmenu", onContextMenu);
+    };
+  }, [Boolean(activeSettings)]);
+
   useEffect(() => {
     function requestFullscreen() {
       const el = document.documentElement;
