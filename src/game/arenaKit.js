@@ -1,16 +1,7 @@
 import * as THREE from "three";
+import { SPONSORS } from "../app/sponsors.js";
 
 // What both arenas share: canvas textures, sponsor panels and the crowd.
-
-/**
- * The sponsors: every board, billboard and screen reads this list, and the first one gets the middle of the sand.
- * `lines` is the name, `logo` an image with a transparent background from public/images/sponsors.
- */
-export const SPONSORS = [
-  { lines: ["DAUKEY", "KOKPAR CLUB"], logo: "/images/sponsors/daukey.png", background: "#0a0a0a", text: "#ffffff" },
-  { lines: ["KOKPAR.ONLINE"], background: "#f0c347", text: "#1a1005" },
-  { lines: ["ЖАСТАР КӨКПАР", "ЛИГАСЫ 3×3"], logo: "/images/sponsors/jastar.png", background: "#0d3b2a", text: "#f0ee5f" }
-];
 
 export function canvasTexture(width, height, draw, repeat) {
   const canvas = document.createElement("canvas");

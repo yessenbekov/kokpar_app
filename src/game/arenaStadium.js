@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import {
-  canvasTexture, createBillboard, createCrowd, CROWD_COLORS, SPONSORS, sponsorStripTexture, STRIP_LENGTH
+  canvasTexture, createBillboard, createCrowd, CROWD_COLORS, sponsorStripTexture, STRIP_LENGTH
 } from "./arenaKit.js";
+import { SPONSORS } from "../app/sponsors.js";
 
 // The covered stadium: one bowl swept around the field. Every surface faces inwards, so a camera
 // behind the stands or above the roof looks straight through them at the match.

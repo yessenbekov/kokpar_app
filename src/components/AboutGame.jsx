@@ -1,296 +1,173 @@
-import { useState, useEffect } from "react";
-import { isInPwa, isIos, isAndroid, getInstallPrompt, onInstallPromptAvailable } from "../app/pwa.js";
-import { supabase } from "../app/supabaseClient.js";
+import { useEffect, useState } from "react";
+import { getInstallPrompt, isInPwa, isIos, onInstallPromptAvailable } from "../app/pwa.js";
+import { SPONSORS } from "../app/sponsors.js";
 
-const WAIT_FULL_KEY = "kokpar_wait_full";
+const EMAIL = "talgat.yessenbekov@gmail.com";
+const CARD = "4400 4302 9438 5213";
+const INSTAGRAM = "https://instagram.com/kokpar.online";
 
-function lsGet(key) {
-  try { return localStorage.getItem(key); } catch { return null; }
+function List({ items }) {
+  return <ul className="ab-list">{items.map((item) => <li key={item}>{item}</li>)}</ul>;
 }
-function lsSet(key, val) {
-  try { localStorage.setItem(key, val); } catch {}
-}
 
-export function AboutGame({ t, auth }) {
-  const [waitFull, setWaitFull] = useState(() => lsGet(WAIT_FULL_KEY) === "1");
-  const [copied, setCopied] = useState(null); // "card" | "email"
-  const [installTab, setInstallTab] = useState(() => isIos() ? "ios" : "android");
-  const [installPrompt, setInstallPrompt] = useState(() => getInstallPrompt());
-  const [installing, setInstalling] = useState(false);
-  const inPwa = isInPwa();
+function CopyButton({ text, t }) {
+  const [state, setState] = useState("");
 
   useEffect(() => {
-    return onInstallPromptAvailable((e) => setInstallPrompt(e));
-  }, []);
+    if (!state) return undefined;
+    const timer = setTimeout(() => setState(""), 1800);
+    return () => clearTimeout(timer);
+  }, [state]);
 
-  async function handleWaitFull() {
-    if (waitFull) return;
-    lsSet(WAIT_FULL_KEY, "1");
-    setWaitFull(true);
-    if (auth?.status === "signed-in" && supabase) {
-      try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          await supabase.from("profiles").upsert(
-            { user_id: user.id, waits_full_version: true },
-            { onConflict: "user_id", ignoreDuplicates: false }
-          );
-        }
-      } catch {}
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("done");
+    } catch {
+      setState("failed"); // no clipboard access: the text itself can be selected
     }
   }
 
-  function copyText(text, which) {
-    navigator.clipboard?.writeText(text).catch(() => {});
-    setCopied(which);
-    setTimeout(() => setCopied(null), 1600);
+  return (
+    <button type="button" className="btn-line" onClick={copy}>
+      {state === "done"
+        ? t("Скопировано", "Көшірілді", "Copied", "Көчүрүлдү")
+        : state === "failed"
+          ? t("Выдели вручную", "Қолмен белгіле", "Select it by hand", "Колуң менен белгиле")
+          : t("Скопировать", "Көшіру", "Copy", "Көчүрүү")}
+    </button>
+  );
+}
+
+function Install({ t }) {
+  const [phone, setPhone] = useState(() => (isIos() ? "ios" : "android"));
+  const [prompt, setPrompt] = useState(() => getInstallPrompt());
+
+  useEffect(() => onInstallPromptAvailable(setPrompt), []);
+
+  async function install() {
+    prompt.prompt();
+    await prompt.userChoice;
+    setPrompt(null); // the browser lets it be shown only once
   }
 
-  async function handleAndroidInstall() {
-    if (!installPrompt) return;
-    setInstalling(true);
-    installPrompt.prompt();
-    await installPrompt.userChoice;
-    setInstalling(false);
-  }
+  const steps = phone === "ios"
+    ? [
+        t("Открой kokpar.online в Safari", "kokpar.online сайтын Safari-де аш", "Open kokpar.online in Safari", "kokpar.online сайтын Safari'де ач"),
+        t("Нажми «Поделиться», это квадрат со стрелкой вверх", "«Бөлісу» батырмасын бас, ол жоғары жебесі бар шаршы", "Tap Share, the square with an arrow pointing up", "«Бөлүшүү» баскычын бас, ал өйдө жебеси бар чарчы"),
+        t("Выбери «На экран „Домой“» и «Добавить»", "«Басты экранға» тармағын, сосын «Қосу» дегенді таңда", "Choose Add to Home Screen, then Add", "«Башкы экранга», андан кийин «Кошууну» танда")
+      ]
+    : [
+        t("Открой kokpar.online в Chrome", "kokpar.online сайтын Chrome-да аш", "Open kokpar.online in Chrome", "kokpar.online сайтын Chrome'до ач"),
+        t("Открой меню ⋮ справа вверху", "Оң жақ жоғарыдағы ⋮ мәзірін аш", "Open the ⋮ menu at the top right", "Оң жактагы жогорку ⋮ менюну ач"),
+        t("Выбери «Добавить на главный экран» и «Установить»", "«Басты экранға қосу», сосын «Орнату» дегенді таңда", "Choose Add to Home screen, then Install", "«Башкы экранга кошуу», андан кийин «Орнотууну» танда")
+      ];
 
   return (
-    <div className="tab-pane about-page">
-      {/* Left column: header + hero + wait button (landscape: sticky; portrait: inline) */}
-      <div className="about-left-col">
-        <div className="about-hero">
-          <div className="about-hero-img" />
-          <div className="about-hero-overlay" />
-          <div className="about-hero-content">
-            <div className="about-hero-badge">◆ {t("ВЕБ-ВЕРСИЯ · РАННИЙ ДОСТУП", "ВЕБ-НҰСҚА · ЕРТЕ ҚОЛЖЕТІМДІЛІК", "WEB VERSION · EARLY ACCESS")}</div>
-            <div className="about-hero-title">{t("Это только начало", "Бұл тек басталуы", "This is just the beginning")}</div>
-            <p className="about-hero-text">
-              {t(
-                "Ты играешь в лёгкую браузерную версию Көкпар. Полноценная игра сейчас в разработке.",
-                "Сіз Көкпардың жеңіл браузерлік нұсқасын ойнайсыз. Толық ойын қазір әзірленуде.",
-                "You're playing the lightweight browser version of Kokpar. The full game is in development."
-              )}
-            </p>
+    <section>
+      <h3>{t("Установи на телефон", "Телефонға орнат", "Install it on your phone", "Телефонго орнот")}</h3>
+      <p>{t("Игра откроется с иконки и на весь экран, без адресной строки.", "Ойын белгішеден, мекенжай жолағынсыз, толық экранда ашылады.", "The game opens from an icon and fills the screen, with no address bar.", "Оюн белгичеден, дарек сабы жок, толук экранда ачылат.")}</p>
+      {prompt ? (
+        <button type="button" className="btn-gold" onClick={install}>{t("Установить", "Орнату", "Install", "Орнотуу")}</button>
+      ) : (
+        <>
+          <div className="tabs" role="tablist">
+            {[["ios", "iPhone"], ["android", "Android"]].map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={phone === id} className={phone === id ? "active" : ""} onClick={() => setPhone(id)}>{label}</button>
+            ))}
           </div>
-        </div>
-        <button
-          type="button"
-          className={`about-wait-btn${waitFull ? " about-wait-btn--done" : ""}`}
-          onClick={handleWaitFull}
-        >
-          {waitFull
-            ? t("Ты в списке ✓ — сообщим о релизе", "Тізімдесіз ✓ — шығарылым туралы хабарлаймыз", "You're on the list ✓ — we'll notify you")
-            : t("ЖДУ ПОЛНУЮ ВЕРСИЮ", "ТОЛЫҚ НҰСҚАНЫ КҮТЕМІН", "WAITING FOR FULL VERSION")}
-        </button>
+          <ol className="ab-steps">{steps.map((step) => <li key={step}>{step}</li>)}</ol>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function AboutGame({ t, onPlay }) {
+  const partners = SPONSORS.filter((sponsor) => sponsor.logo);
+
+  return (
+    <div className="tab-pane">
+      <div className="ab">
+        <header className="ab-hero">
+          <img src="/images/about/stadium.webp" alt="" />
+          <div>
+            <h3>{t("Көкпар в твоём телефоне", "Көкпар телефоныңда", "Kokpar on your phone", "Көк бөрү телефонуңда")}</h3>
+            <p>{t(
+              "Народная конная игра в 3D: подними серке, отбейся от соперников и забрось его в казан. Играть можно сразу в браузере, бесплатно.",
+              "Ұлттық ат ойыны 3D форматында: серкені көтер, қарсыластардан қорған, қазанға таста. Браузерде бірден, тегін ойнауға болады.",
+              "The traditional horseback game in 3D: pick up the serke, fend off your rivals and throw it into the kazan. Play right in the browser, for free.",
+              "Элдик ат оюну 3D форматта: серкени көтөр, атаандаштардан корго, казанга ташта. Браузерде дароо, акысыз ойносо болот."
+            )}</p>
+            <button type="button" className="btn-gold" onClick={onPlay}>{t("Играть", "Ойнау", "Play", "Ойноо")}</button>
+          </div>
+        </header>
+
+        <section>
+          <h3>{t("Уже в игре", "Ойында қазір бар", "In the game now", "Оюнда азыр бар")}</h3>
+          <List items={[
+            t("Матчи от 1×1 до 5×5 против компьютера", "Компьютерге қарсы 1×1-ден 5×5-ке дейінгі матчтар", "Matches from 1×1 to 5×5 against the computer", "Компьютерге каршы 1×1ден 5×5ке чейинки матчтар"),
+            t("Комнаты для игры с друзьями по ссылке", "Достармен сілтеме арқылы ойнайтын бөлмелер", "Rooms to play with friends by link", "Достор менен шилтеме аркылуу ойноочу бөлмөлөр"),
+            t("Две арены: крытый стадион и степь", "Екі арена: жабық стадион және дала", "Two arenas: an indoor stadium and the steppe", "Эки арена: жабык стадион жана талаа"),
+            t("Своя конюшня, снаряжение и рынок между игроками", "Өз атқораң, ер-тұрман және ойыншылар арасындағы базар", "Your own stable, gear and a market between players", "Өз атканаң, ат жабдык жана оюнчулар арасындагы базар")
+          ]} />
+        </section>
+
+        <section>
+          <h3>{t("Что дальше", "Әрі қарай не болады", "What comes next", "Мындан ары эмне болот")}</h3>
+          <List items={[
+            t("Дерево развития: новые кони и снаряжение за матчи", "Даму ағашы: матчтар үшін жаңа аттар мен ер-тұрман", "A progression tree: new horses and gear for playing", "Өнүгүү дарагы: матчтар үчүн жаңы аттар жана жабдык"),
+            t("Рейтинг игроков", "Ойыншылар рейтингі", "Player rankings", "Оюнчулар рейтинги"),
+            t("Больше пород, арен и снаряжения", "Көбірек тұқым, арена және ер-тұрман", "More breeds, arenas and gear", "Көбүрөөк тукум, арена жана жабдык"),
+            t("Приложения для iPhone и Android", "iPhone және Android қосымшалары", "Apps for iPhone and Android", "iPhone жана Android колдонмолору")
+          ]} />
+          <a className="btn-line" href={INSTAGRAM} target="_blank" rel="noopener noreferrer">{t("Следить в Instagram", "Instagram-да бақылау", "Follow on Instagram", "Instagram'дан көз салуу")}</a>
+        </section>
+
+        <section>
+          <h3>{t("Спонсоры арены", "Арена демеушілері", "Arena sponsors", "Арена демөөрчүлөрү")}</h3>
+          <div className="ab-sponsors">
+            {partners.map((sponsor) => (
+              <div key={sponsor.logo} style={{ background: sponsor.background, color: sponsor.text }}>
+                <img src={sponsor.logo} alt="" />
+                <strong>{sponsor.lines.map((line) => <span key={line}>{line}</span>)}</strong>
+              </div>
+            ))}
+          </div>
+          <p>{t(
+            "Здесь может быть и твой бренд: на щитах у поля, больших экранах и на песке арены.",
+            "Мұнда сенің брендің де бола алады: алаң жиегіндегі тақталарда, үлкен экрандарда және арена құмында.",
+            "Your brand can be here too: on the boards by the field, the big screens and the arena sand.",
+            "Бул жерде сенин брендиң да боло алат: талаа четиндеги такталарда, чоң экрандарда жана арена кумунда."
+          )}</p>
+          <a className="btn-line" href={`mailto:${EMAIL}?subject=${encodeURIComponent(t("Спонсорство Көкпар", "Көкпар демеушілігі", "Kokpar sponsorship", "Көк бөрү демөөрчүлүгү"))}`}>{t("Стать спонсором", "Демеуші болу", "Become a sponsor", "Демөөрчү болуу")}</a>
+        </section>
+
+        {!isInPwa() && <Install t={t} />}
+
+        <section>
+          <h3>{t("Кто делает игру", "Ойынды кім жасайды", "Who makes the game", "Оюнду ким жасайт")}</h3>
+          <p>{t(
+            "Меня зовут Талгат. Я делаю Көкпар один, в свободное время, без студии и инвесторов. Поэтому каждое сообщение от игроков доходит прямо до меня.",
+            "Менің атым Талғат. Көкпарды бос уақытымда, студиясыз және инвесторсыз жалғыз жасаймын. Сондықтан ойыншылардың әр хабары тікелей маған жетеді.",
+            "My name is Talgat. I make Kokpar alone, in my free time, without a studio or investors, so every message from players reaches me directly.",
+            "Менин атым Талгат. Көк бөрүнү бош убактымда, студиясыз жана инвесторсуз жалгыз жасайм. Ошондуктан оюнчулардын ар бир билдирүүсү түз мага жетет."
+          )}</p>
+          <p>{t("Нашёл ошибку или есть идея? Напиши:", "Қате таптың ба, идеяң бар ма? Жаз:", "Found a bug or have an idea? Write to me:", "Ката таптыңбы, идеяң барбы? Жаз:")}</p>
+          <div className="ab-copy"><a href={`mailto:${EMAIL}`}>{EMAIL}</a><CopyButton text={EMAIL} t={t} /></div>
+        </section>
+
+        <section>
+          <h3>{t("Поддержать", "Қолдау көрсету", "Support the game", "Колдоо көрсөтүү")}</h3>
+          <p>{t(
+            "Можно перевести любую сумму на карту. Деньги идут на серверы, модели и музыку. Преимущества в игре это не даёт.",
+            "Картаға кез келген соманы аударуға болады. Ақша серверлерге, модельдерге және музыкаға жұмсалады. Ойында артықшылық бермейді.",
+            "You can transfer any amount to the card. The money goes to servers, models and music. It gives no advantage in the game.",
+            "Картага каалаган сумманы которсо болот. Акча серверлерге, моделдерге жана музыкага жумшалат. Оюнда артыкчылык бербейт."
+          )}</p>
+          <div className="ab-copy"><span><b>{CARD}</b>Талгат Е.</span><CopyButton text={CARD.replaceAll(" ", "")} t={t} /></div>
+        </section>
       </div>
-
-      {/* Right column: scrollable sections */}
-      <div className="about-scroll">
-
-        {/* 2. Why */}
-        <div className="about-section-label">{t("Зачем эта версия", "Бұл нұсқа не үшін", "Why this version")}</div>
-        <p className="about-body-text">
-          {t(
-            "Хочу понять, нужен ли людям цифровой көкпар, прежде чем вкладывать годы в большую игру. Каждый твой матч, отзыв и нажатие кнопки «Жду» — сигнал, что продолжать стоит.",
-            "Үлкен ойынға жылдарды салмай, адамдарға цифрлық көкпар керек пе екенін түсінгім келеді. Матчыңыз, пікіріңіз және «Күтемін» батырмасын басуыңыз — жалғастыру керек деген сигнал.",
-            "I want to know if people need digital kokpar before investing years in a full game. Every match, review, and press of the button is a signal that it's worth continuing."
-          )}
-        </p>
-
-        {/* 3. Full version features */}
-        <div className="about-section-label">{t("Что будет в полной версии", "Толық нұсқада не болады", "What's in the full version")}</div>
-        <div className="about-features-card">
-          {[
-            t("Заметно лучше графика: детальные лошади, арены, свет", "Әлдеқайда жақсы графика: егжей-тегжейлі жылқылар, арена, жарық", "Much better graphics: detailed horses, arenas, lighting"),
-            t("Прокачка как в World of Tanks: играешь матчи и открываешь новых лошадей, снаряжение и уровни по дереву развития", "World of Tanks сияқты жетілдіру: матч ойнап жаңа жылқылар, жабдықтар мен даму ағашын ашасыз", "Progression like World of Tanks: play matches and unlock new horses, gear, and skill trees"),
-            t("Онлайн-матчи с друзьями и рейтинг", "Достармен онлайн матчтар және рейтинг", "Online matches with friends and rankings"),
-            t("Больше пород лошадей, арен и снаряжения", "Көбірек жылқы тұқымдары, арена мен жабдықтар", "More horse breeds, arenas, and gear"),
-            t("Приложения для iOS и Android", "iOS және Android қосымшалары", "iOS and Android apps"),
-          ].map((item, i) => (
-            <div key={i} className="about-feature-item">
-              <span className="about-feature-diamond">◆</span>
-              <span>{item}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* 4. Who makes it */}
-        <div className="about-section-label">{t("Кто делает", "Кім жасайды", "Who makes it")}</div>
-        <div className="about-maker-card">
-          <div className="about-maker-photo">
-            <div className="about-maker-photo-placeholder">Т</div>
-          </div>
-          <div className="about-maker-info">
-            <div className="about-maker-name">Талгат</div>
-            <div className="about-maker-role">{t("Один разработчик · код, графика, звук", "Бір әзірлеуші · код, графика, дыбыс", "Solo developer · code, art, sound")}</div>
-          </div>
-        </div>
-        <p className="about-body-text">
-          {t(
-            "Делаю Көкпар в свободное время, без студии и инвесторов. Поэтому обновления выходят не так часто, как хочется, а каждое мнение игрока доходит напрямую до меня.",
-            "Бос уақытымда студиясыз және инвесторсыз Көкпар жасаймын. Сондықтан жаңартулар жиі шықпайды, бірақ әр ойыншының пікірі тікелей маған жетеді.",
-            "I make Kokpar in my free time, without a studio or investors. Updates come slower than I'd like, but every player's opinion reaches me directly."
-          )}
-        </p>
-
-        {/* 5. Install — hidden in PWA */}
-        {!inPwa && (
-          <>
-            <div className="about-section-label about-section-label--install">
-              {t("Установить на телефон", "Телефонға орнату", "Install on your phone")}
-            </div>
-            <div className="about-install-card">
-              <div className="about-install-top">
-                <img src="/icons/icon-192.png" className="about-install-icon" alt="Кокпар" />
-                <span className="about-install-desc">
-                  {t("Иконка на экране, полный экран без адресной строки, быстрый запуск.", "Экрандағы белгіше, толық экран, жылдам іске қосу.", "Icon on screen, fullscreen, fast launch.")}
-                </span>
-              </div>
-              <div className="about-install-tabs">
-                <button
-                  type="button"
-                  className={`about-install-tab${installTab === "ios" ? " active" : ""}`}
-                  onClick={() => setInstallTab("ios")}
-                >iPhone</button>
-                <button
-                  type="button"
-                  className={`about-install-tab${installTab === "android" ? " active" : ""}`}
-                  onClick={() => setInstallTab("android")}
-                >Android</button>
-              </div>
-
-              {installTab === "ios" ? (
-                <div className="about-install-steps">
-                  {[
-                    <>{t("Открой", "Ашыңыз", "Open")} <strong>kokpar.online</strong> {t("в", "браузерінде", "in")} <strong>Safari</strong></>,
-                    t("Нажми «Поделиться» — квадрат со стрелкой вверх", "«Бөлісу» батырмасын басыңыз — жоғары бағытталған жебесі бар шаршы", "Tap \"Share\" — square with arrow pointing up"),
-                    t("Выбери «На экран «Домой»» → «Добавить»", "«Басты экранға» тармағын таңдаңыз → «Қосу»", "Select \"Add to Home Screen\" → \"Add\""),
-                  ].map((step, i) => (
-                    <div key={i} className="about-install-step">
-                      <span className="about-install-num">{i + 1}</span>
-                      <span>{step}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="about-android-section">
-                  <button
-                    type="button"
-                    className="about-android-install-btn"
-                    onClick={handleAndroidInstall}
-                    hidden={!installPrompt}
-                    disabled={installing}
-                  >
-                    {installing
-                      ? t("Устанавливаем…", "Орнатылуда…", "Installing…")
-                      : t("Установить приложение", "Қосымшаны орнату", "Install app")}
-                  </button>
-                  <p className="about-android-hint">
-                    {t(
-                      "В Chrome: меню ⋮ → «Добавить на главный экран» → «Установить».",
-                      "Chrome-да: мәзір ⋮ → «Басты экранға қосу» → «Орнату».",
-                      "In Chrome: menu ⋮ → \"Add to Home Screen\" → \"Install\"."
-                    )}
-                  </p>
-                </div>
-              )}
-            </div>
-          </>
-        )}
-
-        {/* 6. Support / Donate */}
-        <div className="about-donate-card">
-          <div className="about-donate-glow" />
-          <div className="about-section-label" style={{ margin: 0 }}>{t("Помочь проекту", "Жобаға көмектесу", "Support the project")}</div>
-          <p className="about-body-text" style={{ margin: "8px 0 12px" }}>
-            {t(
-              "Если хочешь поддержать разработку, можно перевести любую сумму на карту. Деньги идут на серверы, модели, музыку и время на полную версию.",
-              "Әзірлеуді қолдағыңыз келсе, кез келген соманы картаға аударуға болады. Ақша серверлерге, модельдерге, музыкаға және толық нұсқаға жұмсалады.",
-              "If you'd like to support development, you can transfer any amount to the card. Money goes to servers, models, music, and time for the full version."
-            )}
-          </p>
-          <div className="about-card-block">
-            <div className="about-card-header">
-              <span className="about-card-label">{t("НОМЕР КАРТЫ", "КАРТА НӨМІРІ", "CARD NUMBER")}</span>
-              <span className="about-card-name">Талгат Е.</span>
-            </div>
-            <div className="about-card-number">4400 4302 9438 5213</div>
-            <button
-              type="button"
-              className="about-copy-btn"
-              onClick={() => copyText("4400430294385213", "card")}
-            >
-              {copied === "card" ? t("Скопировано ✓", "Көшірілді ✓", "Copied ✓") : t("Скопировать", "Көшіру", "Copy")}
-            </button>
-          </div>
-          <p className="about-donate-disclaimer">
-            {t(
-              "Это добровольная поддержка: она не даёт игрового преимущества.",
-              "Бұл ерікті қолдау: ол ойындағы артықшылық бермейді.",
-              "This is voluntary support: it gives no in-game advantage."
-            )}
-          </p>
-        </div>
-
-        {/* 7. Contact */}
-        <div className="about-section-label">{t("Связь", "Байланыс", "Contact")}</div>
-        <div className="about-contact-card">
-          <a href="mailto:talgat.yessenbekov@gmail.com" className="about-contact-email">
-            talgat.yessenbekov@gmail.com
-          </a>
-          <p className="about-contact-sub">{t("Ошибки, идеи, отзывы, сотрудничество", "Қателер, идеялар, пікірлер, ынтымақтастық", "Bugs, ideas, feedback, collaboration")}</p>
-          <button
-            type="button"
-            className="about-copy-btn about-copy-btn--email"
-            onClick={() => copyText("talgat.yessenbekov@gmail.com", "email")}
-          >
-            {copied === "email" ? t("Скопировано ✓", "Көшірілді ✓", "Copied ✓") : t("Скопировать", "Көшіру", "Copy")}
-          </button>
-        </div>
-        <a
-          href="https://instagram.com/kokpar.online"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="about-instagram-card"
-        >
-          <span className="about-instagram-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-              <rect x="2" y="2" width="20" height="20" rx="6" stroke="currentColor" strokeWidth="2"/>
-              <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2"/>
-              <circle cx="17.5" cy="6.5" r="1.2" fill="currentColor"/>
-            </svg>
-          </span>
-          <span className="about-instagram-body">
-            <span className="about-instagram-handle">@kokpar.online</span>
-            <span className="about-instagram-sub">{t("Instagram игры · новости и процесс разработки", "Ойын Instagram-ы · жаңалықтар мен әзірлеу процесі", "Game Instagram · news and dev process")}</span>
-          </span>
-          <span className="about-instagram-arrow">›</span>
-        </a>
-
-        {/* 8. Brand / Sponsor */}
-        <div className="about-sponsor-card">
-          <div className="about-section-label" style={{ margin: 0 }}>{t("Ваш бренд на арене", "Арнадағы брендіңіз", "Your brand on the arena")}</div>
-          <p className="about-body-text" style={{ margin: "8px 0 12px" }}>
-            {t(
-              "Рекламные щиты вокруг поля открыты для спонсоров. Напишите на почту.",
-              "Алаң айналасындағы жарнама тақталары демеушілер үшін ашық. Поштаға жазыңыз.",
-              "Advertising boards around the field are open for sponsors. Write to us."
-            )}
-          </p>
-          <a
-            href="mailto:talgat.yessenbekov@gmail.com?subject=Спонсорство Көкпар"
-            className="about-sponsor-btn"
-          >
-            {t("Написать", "Жазу", "Write")}
-          </a>
-        </div>
-
-        {/* 9. Footer */}
-        <div className="about-footer">
-          kokpar ◆ online · {t("веб-версия", "веб-нұсқа", "web version")}
-        </div>
-
-      </div>{/* /about-scroll */}
     </div>
   );
 }

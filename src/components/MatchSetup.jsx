@@ -262,7 +262,7 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
 
           {/* TAB: ОБ ИГРЕ */}
           {navTab === "about" && (
-            <AboutGame t={t} auth={auth} />
+            <AboutGame t={t} onPlay={onQuickPlay} />
           )}
 
           {/* TAB: БАПТАУЛАР / НАСТРОЙКИ */}

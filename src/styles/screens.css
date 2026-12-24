@@ -45,13 +45,13 @@ button.coin-chip { cursor: pointer; }
 .empty span { color: rgba(255, 255, 255, .75); font: 500 15px/1.45 Manrope, sans-serif; }
 .empty .qm-play { margin-top: 10px; }
 
-.setup-panel.stable-panel .tab-pane:has(> :is(.tabs, .hist, .empty, .set-page, .screen-note)) {
+.setup-panel.stable-panel .tab-pane:has(> :is(.tabs, .hist, .empty, .set-page, .screen-note, .ab)) {
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 4px calc(16px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
 }
-.tab-pane > :is(.tabs, .hist, .screen-note, .set-page, .shop, .stable-list, .marketplace-panel) { width: 100%; max-width: 960px; margin-inline: auto; }
+.tab-pane > :is(.tabs, .hist, .screen-note, .set-page, .ab, .shop, .stable-list, .marketplace-panel) { width: 100%; max-width: 960px; margin-inline: auto; }
 
 .tabs { display: flex; flex: none; border-bottom: 1px solid rgba(255, 255, 255, .18); }
 .tabs button { flex: 1; min-height: 44px; border: 0; border-bottom: 3px solid transparent; background: none; color: rgba(255, 255, 255, .72); font: 600 16px/1 Oswald, sans-serif; cursor: pointer; }
@@ -187,6 +187,36 @@ button.set-row { cursor: pointer; }
 .pm--settings { max-width: 520px; padding: 8px 0 0; }
 .pm-scroll { min-height: 0; padding: 0 18px 14px; overflow-y: auto; }
 
+/* ── About the game ── */
+.ab { display: grid; gap: 34px; color: #fff; }
+.ab h3 { margin: 0; font: 600 22px/1.15 Oswald, sans-serif; }
+.ab p { margin: 0; color: rgba(255, 255, 255, .8); font: 500 15px/1.5 Manrope, sans-serif; text-wrap: pretty; }
+.ab section { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
+.ab a { text-decoration: none; }
+.ab-hero { display: grid; background: rgba(255, 255, 255, .05); }
+.ab-hero img { display: block; width: 100%; height: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.ab-hero div { display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 18px; }
+.ab-hero h3 { font-size: 30px; font-weight: 700; }
+.ab-list { width: 100%; margin: 0; padding: 0; list-style: none; }
+.ab-list li { padding: 11px 0; border-bottom: 1px solid rgba(255, 255, 255, .14); font: 500 15px/1.4 Manrope, sans-serif; }
+.ab-sponsors { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; width: 100%; }
+.ab-sponsors div { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid rgba(255, 255, 255, .18); }
+.ab-sponsors img { width: 72px; height: 72px; }
+.ab-sponsors strong { font: 600 18px/1.25 Oswald, sans-serif; }
+.ab-sponsors span { display: block; }
+.ab .tabs { width: 100%; }
+.ab-steps { display: grid; gap: 10px; margin: 0; padding-left: 22px; font: 500 15px/1.45 Manrope, sans-serif; }
+.ab-steps li::marker { color: var(--ef-gold); font-weight: 700; }
+.ab-copy { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; width: 100%; padding: 12px 14px; border: 1px solid rgba(255, 255, 255, .18); }
+.ab-copy a { color: #fff; font: 600 15px/1.3 Manrope, sans-serif; overflow-wrap: anywhere; }
+.ab-copy span { color: rgba(255, 255, 255, .72); font: 500 13px/1.3 Manrope, sans-serif; }
+.ab-copy b { display: block; color: #fff; font: 600 20px/1.3 Oswald, sans-serif; letter-spacing: .03em; white-space: nowrap; }
+@media (min-width: 640px) {
+  .ab { grid-template-columns: 1fr 1fr; gap: 36px 40px; }
+  .ab-hero { grid-column: 1 / -1; grid-template-columns: 1.25fr 1fr; }
+  .ab-hero img { aspect-ratio: auto; min-height: 230px; }
+}
+
 /* ── Result ── */
 .res, .shr { container-type: size; }
 .res { position: fixed; inset: 0; z-index: 40; display: flex; padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); background: rgba(10, 7, 4, .92); color: #fff; overflow-y: auto; }
@@ -272,21 +302,16 @@ button.set-row { cursor: pointer; }
 /* Older screens brought to the same flat look */
 .tab-pane:has(.empty), .wizard-section:has(> .empty) { display: flex; flex-direction: column; min-height: 100%; }
 .wizard-section:has(> .empty) { flex: 1; }
-.home-guest-strip, .home-level-chip, .about-page :is(.about-hero, .about-wait-btn, .about-features-card, .about-maker-card, .about-install-card, .about-donate-card, .about-card-block, .about-contact-card, .about-instagram-card, .about-sponsor-card, .about-sponsor-btn, .about-copy-btn),
+.home-guest-strip, .home-level-chip,
 .ob-auth-overlay :is(input, button) { border-radius: 0; }
 .home-guest-strip { border-color: rgba(255, 255, 255, .2); background: none; }
 .home-guest-text { color: rgba(255, 255, 255, .75); }
-.about-page .about-wait-btn { background: var(--ef-gold); box-shadow: none; color: var(--ef-gold-txt); }
-.about-page .about-section-label { margin-top: 24px; color: var(--ef-gold); font: 600 17px/1.2 Oswald, sans-serif; letter-spacing: 0; text-transform: none; }
-.about-page .about-section-label + * { margin-top: 10px; }
-.about-page .about-body-text { color: rgba(255, 255, 255, .8); font-size: 14px; }
 .ob-auth-tab { color: rgba(255, 255, 255, .8); }
 .ob-auth-tab.active { border-color: var(--ef-gold); }
 .ob-auth-input { border-color: rgba(255, 255, 255, .3); color: #fff; font-size: 16px; }
 .ob-auth-input::placeholder { color: rgba(255, 255, 255, .6); }
 
 @media (orientation: landscape) and (max-height: 520px) {
-  .about-page.tab-pane, .about-page :is(.about-left-col, .about-scroll) { height: 100%; }
   .horse-card-screen { display: grid; grid-template-columns: 330px 1fr; grid-template-rows: 1fr auto; }
   .horse-card-screen .horse-card-hero { grid-row: 1 / 3; }
   .horse-card-screen .horse-card-content { min-height: 0; }
@@ -295,8 +320,6 @@ button.set-row { cursor: pointer; }
   .horse-card-footer .qm-play, .horse-card-footer .btn-line { min-height: 50px; }
 }
 .btn-gold .coin { background: radial-gradient(circle, #14100a 0 38%, transparent 40% 52%, #14100a 54%); }
-.about-left-col .about-wait-btn { width: auto; margin: 10px 16px 12px; }
-@media (orientation: portrait) { .about-left-col .about-wait-btn { width: 100%; margin: 0; } }
 @media (min-width: 900px) and (min-height: 600px) {
   .setup-panel.stable-panel:has(.home-profile-row) .home-actions { width: 100%; max-width: 680px; margin-inline: auto; }
 }

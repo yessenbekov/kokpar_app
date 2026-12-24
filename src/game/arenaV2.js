@@ -1,7 +1,8 @@
 // Арены: степь и крытый стадион (arenaStadium.js). Точка входа: createArenaV2(scene, renderer, { venue, preset, isMobile }).
 import * as THREE from "three";
 import { COLORS, GOAL_RADIUS, WORLD } from "./constants.js";
-import { canvasTexture, createBillboard, createCrowd, createGroundSponsor, SPONSORS, sponsorTexture } from "./arenaKit.js";
+import { canvasTexture, createBillboard, createCrowd, createGroundSponsor, sponsorTexture } from "./arenaKit.js";
+import { SPONSORS } from "../app/sponsors.js";
 import { createStadium } from "./arenaStadium.js";
 
 const W = WORLD.width, H = WORLD.height;
