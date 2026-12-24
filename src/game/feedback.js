@@ -3,7 +3,7 @@ import { playGoalSound, playGrabSound, playTackleSound, unlockAudio } from "./ga
 
 const BASE_GAIN = 0.34;
 
-export function createMatchFeedback(initialEnabled = true, initialVolume = 1) {
+export function createMatchFeedback(initialEnabled = true, initialVolume = 1, vibrationEnabled = true) {
   let volume = initialVolume;
   let enabled = initialEnabled;
   let context = null;
@@ -47,7 +47,7 @@ export function createMatchFeedback(initialEnabled = true, initialVolume = 1) {
   }
 
   function vibrate(pattern) {
-    if (enabled && typeof navigator.vibrate === "function") {
+    if (enabled && vibrationEnabled && typeof navigator.vibrate === "function") {
       navigator.vibrate(pattern);
     }
   }
@@ -64,6 +64,9 @@ export function createMatchFeedback(initialEnabled = true, initialVolume = 1) {
         if (masterGain && context) masterGain.gain.setTargetAtTime(0.001, context.currentTime, 0.02);
         if (typeof navigator.vibrate === "function") navigator.vibrate(0);
       }
+    },
+    setVibration(nextEnabled) {
+      vibrationEnabled = nextEnabled;
     },
     setVolume(nextVolume) {
       volume = nextVolume;

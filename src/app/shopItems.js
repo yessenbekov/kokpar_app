@@ -128,6 +128,13 @@ export const SHOP_ITEMS = [
  */
 export const SHOP_HORSES = [
   {
+    typeId: "argymak",
+    name: "Арғымақ",
+    role: "Баланс",
+    description: "Ровный конь без слабых мест.",
+    price: 1200
+  },
+  {
     typeId: "zhuyrik",
     name: "Жүйрік",
     role: "Скорость",
@@ -142,6 +149,15 @@ export const SHOP_HORSES = [
     price: 1200
   }
 ];
+
+// Part of a horse's price that pays for its place in the stable
+export const STALL_PRICE = 500;
+
+/** A horse is sold together with a place for it; a free place already in the stable is not charged again. */
+export function horsePrice(item, profile) {
+  const hasFreeStall = profile.stableCapacity > profile.ownedHorses.length;
+  return hasFreeStall ? item.price - STALL_PRICE : item.price;
+}
 
 /**
  * Look up a shop item by its id.

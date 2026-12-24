@@ -34,7 +34,7 @@ export const DEFAULT_PLAYER_PROFILE = {
     sfxVol: 78,
     musicVol: 42,
     vibration: true,
-    cameraMode: "back",
+    cameraMode: "broadcast",
     leftHand: false,
     hints: true,
     joystickSensitivity: 50
@@ -140,11 +140,12 @@ function sanitizeMatchPreferences(value = {}) {
     teamSide: value.teamSide === "red" ? "red" : "blue",
     difficulty: ["easy", "normal", "hard", "imba"].includes(value.difficulty) ? value.difficulty : "normal",
     lightPreset: value.lightPreset === "midday" ? "midday" : "golden",
-    lang: ["ru", "kz", "en"].includes(value.lang) ? value.lang : "ru",
+    lang: ["ru", "kz", "en", "ky"].includes(value.lang) ? value.lang : "ru",
     sfxVol: clampVol(value.sfxVol, 78),
     musicVol: clampVol(value.musicVol, 42),
     vibration: value.vibration !== false,
-    cameraMode: value.cameraMode === "tv" ? "tv" : "back",
+    // The old "tv" and "back" values never reached the game: everyone saw the TV camera
+    cameraMode: ["wide", "chase", "overhead"].includes(value.cameraMode) ? value.cameraMode : "broadcast",
     leftHand: value.leftHand === true,
     hints: value.hints !== false,
     joystickSensitivity: clampVol(value.joystickSensitivity, 50)

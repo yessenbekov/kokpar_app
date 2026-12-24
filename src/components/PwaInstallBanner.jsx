@@ -14,7 +14,8 @@ function t(ru, kz, en, ky) {
   return ru;
 }
 
-export default function PwaInstallBanner() {
+/** The offer waits until `enabled`: it must not cover the way into the first match. */
+export default function PwaInstallBanner({ enabled = true }) {
   const [visible, setVisible] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [installing, setInstalling] = useState(false);
@@ -31,11 +32,7 @@ export default function PwaInstallBanner() {
         setVisible(true);
       };
       window.addEventListener("beforeinstallprompt", handler);
-      const timer = setTimeout(() => setVisible(true), 1800);
-      return () => {
-        window.removeEventListener("beforeinstallprompt", handler);
-        clearTimeout(timer);
-      };
+      return () => window.removeEventListener("beforeinstallprompt", handler);
     }
 
     const timer = setTimeout(() => setVisible(true), 1800);
@@ -47,15 +44,8 @@ export default function PwaInstallBanner() {
     setVisible(false);
   }
 
-  function dismissSession() {
-    setVisible(false);
-  }
-
   async function handleAndroidInstall() {
-    if (!deferredPrompt) {
-      setVisible(false);
-      return;
-    }
+    if (!deferredPrompt) return;
     setInstalling(true);
     deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
@@ -68,20 +58,19 @@ export default function PwaInstallBanner() {
     }
   }
 
-  if (!visible) return null;
+  if (!visible || !enabled) return null;
 
   const ios = isIos();
 
   return (
-    <div className="pwa-overlay" onClick={dismissSession}>
-      <div className="pwa-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="pwa-bar">
         <div className="pwa-modal-top">
           <div className="pwa-app-icon">
             <img src="/icons/icon-192.png" alt="Кокпар" />
           </div>
           <div className="pwa-modal-title">
             <div className="pwa-modal-heading">
-              {t("Поставьте игру на экран «Домой»", "Ойынды «Бас экранға» орнатыңыз", "Add game to Home Screen")}
+              {t("Поставь игру на экран «Домой»", "Ойынды «Бас экранға» орнатыңыз", "Add game to Home Screen")}
             </div>
             <div className="pwa-modal-sub">
               {t(
@@ -98,7 +87,7 @@ export default function PwaInstallBanner() {
             <div className="pwa-step">
               <span className="pwa-step-num">1</span>
               <span>
-                {t("Нажмите", "Басыңыз", "Tap")}{" "}
+                {t("Нажми", "Басыңыз", "Tap")}{" "}
                 <span className="pwa-share-icon" aria-label="Share">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
                     <rect x="5" y="11" width="14" height="10" rx="2" stroke="#f0c347" strokeWidth="2"/>
@@ -111,7 +100,7 @@ export default function PwaInstallBanner() {
             <div className="pwa-step">
               <span className="pwa-step-num">2</span>
               <span>
-                {t("Выберите", "Таңдаңыз", "Select")}{" "}
+                {t("Выбери", "Таңдаңыз", "Select")}{" "}
                 <span className="pwa-badge">
                   <span className="pwa-plus">+</span>
                   {t("На экран «Домой»", "«Бас экранға»", "Add to Home Screen")}
@@ -120,34 +109,25 @@ export default function PwaInstallBanner() {
             </div>
             <div className="pwa-step">
               <span className="pwa-step-num">3</span>
-              <span>{t("Подтвердите «Добавить» и открывайте игру с иконки", "«Қосу» батырмасын растаңыз және ойынды белгішеден ашыңыз", "Confirm Add and launch the game from the icon")}</span>
+              <span>{t("Подтверди «Добавить» и открывай игру с иконки", "«Қосу» батырмасын растаңыз және ойынды белгішеден ашыңыз", "Confirm Add and launch the game from the icon")}</span>
             </div>
           </div>
-        ) : (
-          <div className="pwa-android-hint">
-            {t(
-              "Установите как приложение — быстрый запуск, полный экран, работает без браузера",
-              "Қолданба ретінде орнатыңыз — жылдам іске қосу, толық экран, браузерсіз жұмыс істейді",
-              "Install as an app — quick launch, full screen, works without a browser"
-            )}
-          </div>
-        )}
+        ) : null}
 
         <div className="pwa-actions">
           {ios ? (
             <button className="pwa-btn-primary" onClick={dismissForever}>
-              {t("Понятно", "Түсінікті", "Got it")}
+              {t("Понятно", "Түсінікті", "Got it", "Түшүнүктүү")}
             </button>
           ) : (
             <button className="pwa-btn-primary" onClick={handleAndroidInstall} disabled={installing}>
               {installing ? t("Устанавливаем…", "Орнатылуда...", "Installing…") : t("Установить", "Орнату", "Install")}
             </button>
           )}
-          <button className="pwa-btn-secondary" onClick={dismissSession}>
-            {t("Играть в браузере", "Браузерде ойнау", "Play in browser")}
+          <button className="pwa-btn-secondary" onClick={dismissForever}>
+            {t("Не сейчас", "Қазір емес", "Not now", "Азыр эмес")}
           </button>
         </div>
-      </div>
     </div>
   );
 }

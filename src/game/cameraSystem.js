@@ -21,12 +21,13 @@ const INTRO_DURATION = 3.5;
 const INTRO_START = new THREE.Vector3(0, 200, 60);
 const INTRO_END = new THREE.Vector3(START_CAMERA_POSITION.x, START_CAMERA_POSITION.y, START_CAMERA_POSITION.z);
 
-export function createCameraSystem({ camera, player, kokpar, match, contestCandidates, scoringGoalFor }) {
+export function createCameraSystem({ camera, player, kokpar, match, contestCandidates, scoringGoalFor, initialMode }) {
   const cameraTrack = new THREE.Vector3();
   const cameraTrackTarget = new THREE.Vector3();
   const cameraDesired = new THREE.Vector3();
   const cameraLookAt = new THREE.Vector3();
-  let cameraModeIndex = 3;
+  let cameraModeIndex = CAMERA_MODES.findIndex(({ id }) => id === initialMode);
+  if (cameraModeIndex < 0) cameraModeIndex = CAMERA_MODES.findIndex(({ id }) => id === "broadcast");
   let introTimer = INTRO_DURATION;
 
   function currentCameraMode() {
@@ -36,6 +37,11 @@ export function createCameraSystem({ camera, player, kokpar, match, contestCandi
   function cycleCameraMode() {
     cameraModeIndex = (cameraModeIndex + 1) % CAMERA_MODES.length;
     return currentCameraMode();
+  }
+
+  function setCameraMode(id) {
+    const index = CAMERA_MODES.findIndex((mode) => mode.id === id);
+    if (index >= 0) cameraModeIndex = index;
   }
 
   function updateCamera(dt) {
@@ -180,6 +186,7 @@ export function createCameraSystem({ camera, player, kokpar, match, contestCandi
   return {
     updateCamera,
     currentCameraMode,
-    cycleCameraMode
+    cycleCameraMode,
+    setCameraMode
   };
 }

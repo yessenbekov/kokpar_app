@@ -11,7 +11,7 @@ function lsSet(key, val) {
   try { localStorage.setItem(key, val); } catch {}
 }
 
-export function AboutGame({ t, onBack, auth }) {
+export function AboutGame({ t, auth }) {
   const [waitFull, setWaitFull] = useState(() => lsGet(WAIT_FULL_KEY) === "1");
   const [copied, setCopied] = useState(null); // "card" | "email"
   const [installTab, setInstallTab] = useState(() => isIos() ? "ios" : "android");
@@ -58,10 +58,6 @@ export function AboutGame({ t, onBack, auth }) {
     <div className="tab-pane about-page">
       {/* Left column: header + hero + wait button (landscape: sticky; portrait: inline) */}
       <div className="about-left-col">
-        <div className="wizard-step-header">
-          <button type="button" className="wizard-back-btn" onClick={onBack}>‹</button>
-          <span className="wizard-step-title">{t("Об игре", "Ойын туралы", "About")}</span>
-        </div>
         <div className="about-hero">
           <div className="about-hero-img" />
           <div className="about-hero-overlay" />
@@ -70,7 +66,7 @@ export function AboutGame({ t, onBack, auth }) {
             <div className="about-hero-title">{t("Это только начало", "Бұл тек басталуы", "This is just the beginning")}</div>
             <p className="about-hero-text">
               {t(
-                "Вы играете в лёгкую браузерную версию Көкпар. Полноценная игра сейчас в разработке.",
+                "Ты играешь в лёгкую браузерную версию Көкпар. Полноценная игра сейчас в разработке.",
                 "Сіз Көкпардың жеңіл браузерлік нұсқасын ойнайсыз. Толық ойын қазір әзірленуде.",
                 "You're playing the lightweight browser version of Kokpar. The full game is in development."
               )}
@@ -83,7 +79,7 @@ export function AboutGame({ t, onBack, auth }) {
           onClick={handleWaitFull}
         >
           {waitFull
-            ? t("Вы в списке ✓ — сообщим о релизе", "Тізімдесіз ✓ — шығарылым туралы хабарлаймыз", "You're on the list ✓ — we'll notify you")
+            ? t("Ты в списке ✓ — сообщим о релизе", "Тізімдесіз ✓ — шығарылым туралы хабарлаймыз", "You're on the list ✓ — we'll notify you")
             : t("ЖДУ ПОЛНУЮ ВЕРСИЮ", "ТОЛЫҚ НҰСҚАНЫ КҮТЕМІН", "WAITING FOR FULL VERSION")}
         </button>
       </div>
@@ -92,21 +88,21 @@ export function AboutGame({ t, onBack, auth }) {
       <div className="about-scroll">
 
         {/* 2. Why */}
-        <div className="about-section-label">{t("ЗАЧЕМ ЭТА ВЕРСИЯ", "БҰЛ НҰСҚА НЕ ҮШІН", "WHY THIS VERSION")}</div>
+        <div className="about-section-label">{t("Зачем эта версия", "Бұл нұсқа не үшін", "Why this version")}</div>
         <p className="about-body-text">
           {t(
-            "Хочу понять, нужен ли людям цифровой көкпар, прежде чем вкладывать годы в большую игру. Каждый ваш матч, отзыв и нажатие кнопки ниже — сигнал, что продолжать стоит.",
-            "Үлкен ойынға жылдарды салмай, адамдарға цифрлық көкпар керек пе екенін түсінгім келеді. Матчыңыз, пікіріңіз және төмендегі батырманы басуыңыз — жалғастыру керек деген сигнал.",
-            "I want to know if people need digital kokpar before investing years in a full game. Every match, review, and button press below is a signal that it's worth continuing."
+            "Хочу понять, нужен ли людям цифровой көкпар, прежде чем вкладывать годы в большую игру. Каждый твой матч, отзыв и нажатие кнопки «Жду» — сигнал, что продолжать стоит.",
+            "Үлкен ойынға жылдарды салмай, адамдарға цифрлық көкпар керек пе екенін түсінгім келеді. Матчыңыз, пікіріңіз және «Күтемін» батырмасын басуыңыз — жалғастыру керек деген сигнал.",
+            "I want to know if people need digital kokpar before investing years in a full game. Every match, review, and press of the button is a signal that it's worth continuing."
           )}
         </p>
 
         {/* 3. Full version features */}
-        <div className="about-section-label">{t("ЧТО БУДЕТ В ПОЛНОЙ ВЕРСИИ", "ТОЛЫҚ НҰСҚАДА НЕ БОЛАДЫ", "WHAT'S IN THE FULL VERSION")}</div>
+        <div className="about-section-label">{t("Что будет в полной версии", "Толық нұсқада не болады", "What's in the full version")}</div>
         <div className="about-features-card">
           {[
             t("Заметно лучше графика: детальные лошади, арены, свет", "Әлдеқайда жақсы графика: егжей-тегжейлі жылқылар, арена, жарық", "Much better graphics: detailed horses, arenas, lighting"),
-            t("Прокачка как в World of Tanks: играете матчи и открываете новых лошадей, снаряжение и уровни по дереву развития", "World of Tanks сияқты жетілдіру: матч ойнап жаңа жылқылар, жабдықтар мен даму ағашын ашасыз", "Progression like World of Tanks: play matches and unlock new horses, gear, and skill trees"),
+            t("Прокачка как в World of Tanks: играешь матчи и открываешь новых лошадей, снаряжение и уровни по дереву развития", "World of Tanks сияқты жетілдіру: матч ойнап жаңа жылқылар, жабдықтар мен даму ағашын ашасыз", "Progression like World of Tanks: play matches and unlock new horses, gear, and skill trees"),
             t("Онлайн-матчи с друзьями и рейтинг", "Достармен онлайн матчтар және рейтинг", "Online matches with friends and rankings"),
             t("Больше пород лошадей, арен и снаряжения", "Көбірек жылқы тұқымдары, арена мен жабдықтар", "More horse breeds, arenas, and gear"),
             t("Приложения для iOS и Android", "iOS және Android қосымшалары", "iOS and Android apps"),
@@ -119,10 +115,10 @@ export function AboutGame({ t, onBack, auth }) {
         </div>
 
         {/* 4. Who makes it */}
-        <div className="about-section-label">{t("КТО ДЕЛАЕТ", "КІМ ЖАСАЙДЫ", "WHO MAKES IT")}</div>
+        <div className="about-section-label">{t("Кто делает", "Кім жасайды", "Who makes it")}</div>
         <div className="about-maker-card">
           <div className="about-maker-photo">
-            <div className="about-maker-photo-placeholder">Фото</div>
+            <div className="about-maker-photo-placeholder">Т</div>
           </div>
           <div className="about-maker-info">
             <div className="about-maker-name">Талгат</div>
@@ -141,8 +137,7 @@ export function AboutGame({ t, onBack, auth }) {
         {!inPwa && (
           <>
             <div className="about-section-label about-section-label--install">
-              {t("УСТАНОВИТЬ НА ТЕЛЕФОН", "ТЕЛЕФОНҒА ОРНАТУ", "INSTALL ON PHONE")}
-              <span className="about-install-hint">{t("скрыто, если уже установлено", "орнатылса жасырылады", "hidden if already installed")}</span>
+              {t("Установить на телефон", "Телефонға орнату", "Install on your phone")}
             </div>
             <div className="about-install-card">
               <div className="about-install-top">
@@ -167,9 +162,9 @@ export function AboutGame({ t, onBack, auth }) {
               {installTab === "ios" ? (
                 <div className="about-install-steps">
                   {[
-                    <>{t("Откройте", "Ашыңыз", "Open")} <strong>kokpar.online</strong> {t("в", "браузерінде", "in")} <strong>Safari</strong></>,
-                    t("Нажмите «Поделиться» — квадрат со стрелкой вверх", "«Бөлісу» батырмасын басыңыз — жоғары бағытталған жебесі бар шаршы", "Tap \"Share\" — square with arrow pointing up"),
-                    t("Выберите «На экран «Домой»» → «Добавить»", "«Басты экранға» тармағын таңдаңыз → «Қосу»", "Select \"Add to Home Screen\" → \"Add\""),
+                    <>{t("Открой", "Ашыңыз", "Open")} <strong>kokpar.online</strong> {t("в", "браузерінде", "in")} <strong>Safari</strong></>,
+                    t("Нажми «Поделиться» — квадрат со стрелкой вверх", "«Бөлісу» батырмасын басыңыз — жоғары бағытталған жебесі бар шаршы", "Tap \"Share\" — square with arrow pointing up"),
+                    t("Выбери «На экран «Домой»» → «Добавить»", "«Басты экранға» тармағын таңдаңыз → «Қосу»", "Select \"Add to Home Screen\" → \"Add\""),
                   ].map((step, i) => (
                     <div key={i} className="about-install-step">
                       <span className="about-install-num">{i + 1}</span>
@@ -183,7 +178,8 @@ export function AboutGame({ t, onBack, auth }) {
                     type="button"
                     className="about-android-install-btn"
                     onClick={handleAndroidInstall}
-                    disabled={installing || !installPrompt}
+                    hidden={!installPrompt}
+                    disabled={installing}
                   >
                     {installing
                       ? t("Устанавливаем…", "Орнатылуда…", "Installing…")
@@ -191,9 +187,9 @@ export function AboutGame({ t, onBack, auth }) {
                   </button>
                   <p className="about-android-hint">
                     {t(
-                      "Кнопки нет или не сработала? В Chrome: меню ⋮ → «Добавить на главный экран» → «Установить».",
-                      "Батырма жоқ немесе жұмыс істемеді? Chrome-да: мәзір ⋮ → «Басты экранға қосу» → «Орнату».",
-                      "Button missing or didn't work? In Chrome: menu ⋮ → \"Add to Home Screen\" → \"Install\"."
+                      "В Chrome: меню ⋮ → «Добавить на главный экран» → «Установить».",
+                      "Chrome-да: мәзір ⋮ → «Басты экранға қосу» → «Орнату».",
+                      "In Chrome: menu ⋮ → \"Add to Home Screen\" → \"Install\"."
                     )}
                   </p>
                 </div>
@@ -208,7 +204,7 @@ export function AboutGame({ t, onBack, auth }) {
           <div className="about-section-label" style={{ margin: 0 }}>{t("Помочь проекту", "Жобаға көмектесу", "Support the project")}</div>
           <p className="about-body-text" style={{ margin: "8px 0 12px" }}>
             {t(
-              "Если хотите поддержать разработку, можно перевести любую сумму на карту. Деньги идут на серверы, модели, музыку и время на полную версию.",
+              "Если хочешь поддержать разработку, можно перевести любую сумму на карту. Деньги идут на серверы, модели, музыку и время на полную версию.",
               "Әзірлеуді қолдағыңыз келсе, кез келген соманы картаға аударуға болады. Ақша серверлерге, модельдерге, музыкаға және толық нұсқаға жұмсалады.",
               "If you'd like to support development, you can transfer any amount to the card. Money goes to servers, models, music, and time for the full version."
             )}
@@ -237,7 +233,7 @@ export function AboutGame({ t, onBack, auth }) {
         </div>
 
         {/* 7. Contact */}
-        <div className="about-section-label">{t("СВЯЗЬ", "БАЙЛАНЫС", "CONTACT")}</div>
+        <div className="about-section-label">{t("Связь", "Байланыс", "Contact")}</div>
         <div className="about-contact-card">
           <a href="mailto:talgat.yessenbekov@gmail.com" className="about-contact-email">
             talgat.yessenbekov@gmail.com

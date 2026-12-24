@@ -262,7 +262,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
   const isMobile = ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
   const assetPipeline = createGameAssetPipeline();
   const sfxVolume = clamp((options.sfxVol ?? 78) / 100, 0, 1);
-  const feedback = createMatchFeedback(options.feedbackEnabled !== false, sfxVolume);
+  const feedback = createMatchFeedback(options.feedbackEnabled !== false, sfxVolume, options.vibration !== false);
   const scene = new THREE.Scene();
 
   const camera = new THREE.PerspectiveCamera(64, 1, 1, 2000);
@@ -694,13 +694,15 @@ export function createKokparGame(container, onHudChange, options = {}) {
     kokpar,
     match,
     contestCandidates,
-    scoringGoalFor
+    scoringGoalFor,
+    initialMode: options.cameraMode
   });
 
   const {
     updateCamera,
     currentCameraMode,
-    cycleCameraMode
+    cycleCameraMode,
+    setCameraMode
   } = cameraSystem;
 
   const assetsReadyPromise = assetPipeline.readyPromise.then(() => {
@@ -879,6 +881,31 @@ export function createKokparGame(container, onHudChange, options = {}) {
     return team === TEAM.blue ? bluePct : 100 - bluePct;
   }
 
+  // What the match shows in big letters right now
+  function currentMoment() {
+    if (match.over) return null;
+    if (match.phase === "countdown") {
+      return {
+        kind: "countdown",
+        count: Math.max(1, Math.ceil(clamp(match.countdown, 0, ROUND_COUNTDOWN_SECONDS))),
+        out: match.countdownLabel.startsWith("Аут")
+      };
+    }
+    if (match.phase === "goal") {
+      return {
+        kind: "goal",
+        team: match.goalTeam,
+        own: match.goalTeam === player.team,
+        human: match.goalScorer === player,
+        scorer: match.goalScorer?.name ?? "",
+        blue: match.blue,
+        red: match.red
+      };
+    }
+    if (!isTraining && match.time <= 30 && match.time > 27.5) return { kind: "final" };
+    return null;
+  }
+
   let lastHudTime = 0;
   function publishHud(force = false) {
     const now = performance.now();
@@ -960,6 +987,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       message: isCountdown ? `${match.countdownLabel} ${countdown}` : match.message,
       submessage: match.submessage,
       showBanner: isCountdown || match.messageTime > 0 || match.over,
+      moment: currentMoment(),
       radar: radarState()
     });
   }
@@ -2656,6 +2684,10 @@ export function createKokparGame(container, onHudChange, options = {}) {
       match.duelMode = Boolean(state.m.d);
       if (state.m.p !== match.phase) {
         match.phase = state.m.p;
+        if (state.m.p === "goal") {
+          match.goalTeam = match.red > prevRed ? TEAM.red : TEAM.blue;
+          match.goalScorer = null;
+        }
         if (state.m.p === "goal" && (prevBlue !== match.blue || prevRed !== match.red)) {
           showMessage(
             match.blue > match.red ? "Гол! Синие ведут" : match.red > match.blue ? "Гол! Красные ведут" : "Гол!",
@@ -2729,6 +2761,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
     assetsReadyPromise,
     restart,
     cycleCameraMode,
+    setCameraMode,
+    setVibration: feedback.setVibration,
     setTouchInput,
     getNetworkState: buildNetworkState,
     applyNetworkState,

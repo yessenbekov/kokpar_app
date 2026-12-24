@@ -134,3 +134,8 @@ export function readUrlSettings(profile) {
 export function shouldAutoStart() {
   return new URLSearchParams(window.location.search).get("start") === "1";
 }
+
+/** The page was opened from a friend's room link. */
+export function hasRoomInvite() {
+  return Boolean(new URLSearchParams(window.location.search).get("room"));
+}

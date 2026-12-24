@@ -455,22 +455,23 @@ export function useSupabaseProfile({ onProfileLoaded } = {}) {
       selectedHorseId: horse.id,
       selectedHorseType: horse.typeId,
       language: typeof language === "string" && ["ru", "kz", "en", "ky"].includes(language) ? language : (baseProfile.language ?? "ru"),
+      matchPreferences: { ...baseProfile.matchPreferences, lang: language ?? baseProfile.matchPreferences?.lang },
       onboardingDone: true
     };
 
     const savedProfile = playerProfileStore.save(newProfile);
     track("registration", { language: savedProfile.language });
 
-    if (supabase) {
+    onProfileLoadedRef.current?.(savedProfile);
+    setAuthState((current) => ({ ...current, needsOnboarding: false }));
+
+    if (supabase && authState.status === "signed-in") {
       try {
         await supabaseProfileStore.save(savedProfile);
       } catch (error) {
         console.warn("completeOnboarding: failed to sync to Supabase", error);
       }
     }
-
-    onProfileLoadedRef.current?.(savedProfile);
-    setAuthState((current) => ({ ...current, needsOnboarding: false, message: "Добро пожаловать в конюшню!" }));
   }
 
   const needsOnboarding = authState.needsOnboarding ?? false;

@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { saveContestWin } from "./app/contestStore.js";
+import { SHOP_HORSES, horsePrice } from "./app/shopItems.js";
 import { track } from "./app/analytics.js";
 import { cgAdAfterMatch, cgLoadingStop, cgGameplayStart, cgGameplayStop } from "./app/crazygames.js";
+import { FIRST_MATCH, hasPlayed, markRulesSeen, newcomerDefaults, rulesSeen } from "./app/firstMatch.js";
 import { gameModeById } from "./app/gameModes.js";
-import { makeInitialHud, readUrlSettings, shouldAutoStart } from "./app/matchConfig.js";
+import { makeLangT } from "./app/i18n.js";
+import { initialLanguage, saveLanguage } from "./app/language.js";
+import { hasRoomInvite, makeInitialHud, readUrlSettings, shouldAutoStart } from "./app/matchConfig.js";
 import { createListing, cancelListing, purchaseListing } from "./app/marketplaceStore.js";
 import { onlineMatchStore } from "./app/onlineMatches.js";
 import { createOnlineMatchSync } from "./app/onlineMatchSync.js";
@@ -15,7 +19,7 @@ import { useSupabaseProfile } from "./app/useSupabaseProfile.js";
 import { AuthGate } from "./components/AuthGate.jsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.jsx";
 import { FieldRadar } from "./components/FieldRadar.jsx";
-import { HorseOnboarding } from "./components/HorseOnboarding.jsx";
+import { HowToPlay } from "./components/HowToPlay.jsx";
 import { MatchHud } from "./components/MatchHud.jsx";
 import { MatchReward } from "./components/MatchReward.jsx";
 import { TutorialHints } from "./components/TutorialHints.jsx";
@@ -45,6 +49,8 @@ export default function App() {
   const [sceneError, setSceneError] = useState("");
   const [feedbackEnabled, setFeedbackEnabled] = useState(() => localStorage.getItem("kokpar_feedback") !== "0");
   const [setupEntered, setSetupEntered] = useState(() => shouldAutoStart() || initialProfileRef.current.onboardingDone);
+  const [signInOnly, setSignInOnly] = useState(false);
+  const [rules, setRules] = useState(null); // "start" leads into the match, "menu" back to the menu
   const [matchReward, setMatchReward] = useState(null);
   const [syncStatus, setSyncStatus] = useState("idle");
   const [isPortrait, setIsPortrait] = useState(() => window.innerWidth < window.innerHeight && window.innerWidth < 1024);
@@ -209,9 +215,11 @@ export default function App() {
     const dx = isPortrait && activeSettings ? rawDz : rawDx;
     const dz = isPortrait && activeSettings ? -rawDx : rawDz;
     const distance = Math.hypot(dx, dz);
-    const scale = distance > JOYSTICK_RADIUS ? JOYSTICK_RADIUS / distance : 1;
-    const x = (dx * scale) / JOYSTICK_RADIUS;
-    const z = (dz * scale) / JOYSTICK_RADIUS;
+    // At 50 full speed is at the rim; a higher setting needs a shorter push
+    const radius = JOYSTICK_RADIUS * (1.5 - (settings.joystickSensitivity ?? 50) / 100);
+    const scale = distance > radius ? radius / distance : 1;
+    const x = (dx * scale) / radius;
+    const z = (dz * scale) / radius;
 
     setJoystick({ active: true, x, z });
     setGameTouchInput({ x, z });
@@ -313,7 +321,13 @@ export default function App() {
       nextSettings.horseBond = selectedHorse.bond ?? 0;
     }
 
-    if (key === "sfxVol") gameRef.current?.setSfxVolume?.(value);
+    if (key === "sfxVol") {
+      gameRef.current?.setSfxVolume?.(value);
+      try { localStorage.setItem("kokpar_sfx", String(value)); } catch {} // menu sounds read it here
+    }
+    if (key === "cameraMode") gameRef.current?.setCameraMode?.(value);
+    if (key === "vibration") gameRef.current?.setVibration?.(value);
+    if (key === "lang") saveLanguage(value);
 
     setSettings(nextSettings);
     setProfile((currentProfile) =>
@@ -499,21 +513,6 @@ export default function App() {
     });
   }
 
-  function createHorse(typeId, name, coatId) {
-    const horse = newOwnedHorse(typeId, name, coatId);
-    const currentProfile = playerProfileStore.read();
-    if (currentProfile.ownedHorses.length >= currentProfile.stableCapacity) return;
-
-    const nextProfile = saveProfile({
-      ...currentProfile,
-      ownedHorses: [...currentProfile.ownedHorses, horse],
-      selectedHorseId: horse.id,
-      selectedHorseType: horse.typeId
-    });
-    setProfile(nextProfile);
-    setSettings((s) => ({ ...s, horseId: horse.id, horseType: horse.typeId, horseName: horse.name, horseCoatId: horse.coatId ?? null }));
-  }
-
   function renameRider(name) {
     const trimmedName = name.trim().slice(0, 24);
     if (!trimmedName) return;
@@ -558,31 +557,33 @@ export default function App() {
     setProfile(nextProfile);
   }
 
-  const STABLE_SLOT_COST = 500;
-
-  function handleExpandStable() {
+  function handleBuyHorse(typeId, coatId) {
     const currentProfile = playerProfileStore.read();
-    if (currentProfile.coins < STABLE_SLOT_COST) return;
+    const item = SHOP_HORSES.find((shopHorse) => shopHorse.typeId === typeId);
+    if (!item || currentProfile.ownedHorses.some((horse) => horse.typeId === typeId)) return;
+    const price = horsePrice(item, currentProfile);
+    if (currentProfile.coins < price) return;
+
+    const horse = newOwnedHorse(typeId, item.name, coatId);
+    const ownedHorses = [...currentProfile.ownedHorses, horse];
     const nextProfile = saveProfile({
       ...currentProfile,
-      coins: currentProfile.coins - STABLE_SLOT_COST,
-      stableCapacity: currentProfile.stableCapacity + 1,
+      coins: currentProfile.coins - price,
+      ownedHorses,
+      stableCapacity: Math.max(currentProfile.stableCapacity, ownedHorses.length),
+      selectedHorseId: horse.id,
+      selectedHorseType: horse.typeId
     });
     setProfile(nextProfile);
-  }
-
-  function handleBuyHorse(typeId, horseName, cost) {
-    const currentProfile = playerProfileStore.read();
-    if (currentProfile.coins < cost) return;
-    if (currentProfile.ownedHorses.length >= currentProfile.stableCapacity) return;
-
-    const horse = newOwnedHorse(typeId, horseName);
-    const nextProfile = saveProfile({
-      ...currentProfile,
-      coins: currentProfile.coins - cost,
-      ownedHorses: [...currentProfile.ownedHorses, horse]
-    });
-    setProfile(nextProfile);
+    setSettings((s) => ({
+      ...s,
+      horseId: horse.id,
+      horseType: horse.typeId,
+      horseName: horse.name,
+      horseCoatId: horse.coatId,
+      horseLevel: horse.level,
+      horseBond: horse.bond
+    }));
   }
 
   function handleEquipItem(horseId, slotKey, itemId) {
@@ -706,26 +707,57 @@ export default function App() {
 
   async function handleSignOut() {
     await signOut();
+    setSignInOnly(false);
     if (!activeSettings) setSetupEntered(false);
   }
 
   function backToLogin() {
+    setSignInOnly(true);
     setSetupEntered(false);
   }
 
+  function createNewcomer(lang) {
+    const { horseTypeId, horseName, riderName, coatId } = newcomerDefaults(lang);
+    completeOnboarding(horseTypeId, horseName, riderName, coatId, lang);
+  }
+
+  // The big button on the first screen: no forms, straight to the rules and the match
+  function playAsGuest(lang) {
+    setSetupEntered(true);
+    if (!profile.onboardingDone) createNewcomer(lang);
+    if (!rulesSeen() && !hasRoomInvite()) setRules("start");
+  }
+
+  function quickPlay() {
+    if (!hasPlayed(profile) && !rulesSeen()) {
+      setRules("start");
+      return;
+    }
+    startMatch(hasPlayed(profile) ? { modeId: "kokpar" } : FIRST_MATCH);
+  }
+
+  function closeRules(startsMatch) {
+    markRulesSeen();
+    setRules(null);
+    if (startsMatch) startMatch(hasPlayed(profile) ? { modeId: "kokpar" } : FIRST_MATCH);
+  }
+
+  // Signed in with a new account: it gets the same rider and horse as a guest does
+  useEffect(() => {
+    if (needsOnboarding && !profile.onboardingDone) createNewcomer(initialLanguage());
+  }, [needsOnboarding]);
+
   const isSetup = !activeSettings;
+  const menuT = makeLangT(settings.lang ?? "ru");
   const showAuthGate = isSetup && !setupEntered && authState.status !== "signed-in";
-  // Local profile truth beats remote state: if onboarding was ever done locally, never re-show it
-  const localOnboardingDone = initialProfileRef.current.onboardingDone || profile.onboardingDone;
-  const showOnboarding = isSetup && !showAuthGate && !localOnboardingDone;
 
   return (
     <ErrorBoundary>
     {showRotateHint && (
-      <div className="rotate-hint" aria-live="polite">↻ Поверни телефон</div>
+      <div className="rotate-hint" aria-live="polite">↻ {menuT("Поверни телефон", "Телефонды бұр", "Turn your phone", "Телефонду бур")}</div>
     )}
 
-    <main className={`game${activeSettings && isPortrait ? " game--rotated" : ""}`} aria-label="Kokpar Game">
+    <main className={`game${activeSettings && isPortrait ? " game--rotated" : ""}${settings.leftHand ? " game--lefty" : ""}`} aria-label="Kokpar Game">
       <div className="viewport" ref={mountRef} />
 
       {showAuthGate && (
@@ -736,19 +768,13 @@ export default function App() {
           onSignUp={signUp}
           onResetPassword={resetPassword}
           onEmailSignIn={signInWithEmail}
-          onGuestContinue={() => setSetupEntered(true)}
+          onPlay={playAsGuest}
+          signInOnly={signInOnly}
+          onCancel={() => setSetupEntered(true)}
         />
       )}
 
-      {showOnboarding && (
-        <HorseOnboarding
-          onComplete={(typeId, horseName, riderName, coatId, language) => {
-            completeOnboarding(typeId, horseName, riderName, coatId, language);
-          }}
-        />
-      )}
-
-      {isSetup && !showAuthGate && !showOnboarding && (
+      {isSetup && !showAuthGate && (
         <MatchSetup
           profile={profile}
           settings={settings}
@@ -757,14 +783,13 @@ export default function App() {
           onSignOut={handleSignOut}
           onRiderRename={renameRider}
           onHorseRename={renameHorse}
-          onHorseCreate={createHorse}
           onHorseDelete={deleteHorse}
           onSettingChange={updateSetting}
           onStart={startMatch}
+          onQuickPlay={quickPlay}
+          onShowRules={() => setRules("menu")}
           onBuyItem={handleBuyItem}
           onBuyHorse={handleBuyHorse}
-          onExpandStable={handleExpandStable}
-          stableSlotCost={STABLE_SLOT_COST}
           onEquipItem={handleEquipItem}
           onListItem={handleListItem}
           onCancelListing={handleCancelListing}
@@ -773,10 +798,10 @@ export default function App() {
         />
       )}
 
-      {activeSettings && !ready && <div className="loading-hint">Загружаем коней...</div>}
+      {activeSettings && !ready && <div className="loading-hint" role="status"><i />{menuT("Седлаем коней", "Аттарды ерттеп жатырмыз", "Saddling the horses", "Аттарды токуп жатабыз")}</div>}
       {sceneError && (
         <div className="webgl-error" role="alert">
-          <strong>3D-сцена не запустилась</strong>
+          <strong>{menuT("3D-сцена не запустилась", "3D көрініс іске қосылмады", "The 3D scene did not start", "3D көрүнүш ишке кирген жок")}</strong>
           <span>{sceneError}</span>
         </div>
       )}
@@ -784,12 +809,16 @@ export default function App() {
       {activeSettings && (
         <MatchHud
           settings={activeSettings}
+          prefs={settings}
           hud={hud}
           feedbackEnabled={feedbackEnabled}
           onRestart={() => gameRef.current?.restart()}
           onQuitMatch={openSettings}
           onSetPaused={(paused) => gameRef.current?.setPaused(paused)}
-          onCycleCamera={() => gameRef.current?.cycleCameraMode?.()}
+          onCycleCamera={() => {
+            const mode = gameRef.current?.cycleCameraMode?.();
+            if (mode) updateSetting("cameraMode", mode.id);
+          }}
           onToggleFeedback={toggleFeedback}
           onSettingChange={updateSetting}
         />
@@ -797,18 +826,19 @@ export default function App() {
 
       {activeSettings && <FieldRadar radar={hud.radar} goalType={activeSettings.goalType} />}
 
-      <TutorialHints active={Boolean(activeSettings)} hud={hud} lang={activeSettings?.lang ?? "ru"} />
+      <TutorialHints active={Boolean(activeSettings) && ready && settings.hints !== false} hud={hud} lang={settings.lang ?? "ru"} />
 
       <MatchReward
         reward={matchReward}
         onRestart={() => { gameRef.current?.restart(); setMatchReward(null); }}
         onLobby={() => { openSettings(); setMatchReward(null); }}
         riderName={profile?.riderName ?? ""}
+        lang={settings.lang ?? "ru"}
       />
 
       {activeSettings?.onlineMatchId && (
         <div className={`sync-badge sync-badge--${syncStatus}`}>
-          {syncStatus === "connected" ? "● Онлайн" : syncStatus === "error" ? "● Ошибка сети" : syncStatus === "reconnecting" ? "● Переподключение..." : "● Подключение..."}
+          {syncStatus === "connected" ? menuT("Онлайн", "Онлайн", "Online") : syncStatus === "error" ? menuT("Ошибка сети", "Желі қатесі", "Network error") : syncStatus === "reconnecting" ? menuT("Переподключение", "Қайта қосылуда", "Reconnecting") : menuT("Подключение", "Қосылуда", "Connecting")}
         </div>
       )}
 
@@ -833,7 +863,17 @@ export default function App() {
         />
       )}
 
-      <PwaInstallBanner />
+      {isSetup && !showAuthGate && rules && (
+        <HowToPlay
+          lang={settings.lang ?? "ru"}
+          teamSide={rules === "start" ? "blue" : settings.teamSide}
+          startsMatch={rules === "start"}
+          onContinue={() => closeRules(rules === "start")}
+          onClose={() => closeRules(false)}
+        />
+      )}
+
+      <PwaInstallBanner enabled={isSetup && hasPlayed(profile)} />
     </main>
     </ErrorBoundary>
   );

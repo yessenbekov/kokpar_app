@@ -1,18 +1,11 @@
 import { useEffect, useState } from "react";
+import { makeLangT } from "../app/i18n.js";
+import { LANGUAGES, initialLanguage, saveLanguage } from "../app/language.js";
 
-function getLang() {
-  try { return localStorage.getItem("kokpar_lang") ?? "ru"; } catch { return "ru"; }
-}
-function t(ru, kz, en, ky) {
-  const lang = getLang();
-  if (lang === "ky") return ky ?? kz ?? ru;
-  if (lang === "kz") return kz ?? ru;
-  if (lang === "en") return en ?? ru;
-  return ru;
-}
-
-export function AuthGate({ auth, onEmailSignIn, onPasswordSignIn, onSignUp, onResetPassword, onGuestContinue, onGoogleSignIn }) {
-  const [showAuth, setShowAuth] = useState(false);
+export function AuthGate({ auth, onEmailSignIn, onPasswordSignIn, onSignUp, onResetPassword, onPlay, onGoogleSignIn, signInOnly, onCancel }) {
+  const [lang, setLang] = useState(initialLanguage);
+  const t = makeLangT(lang);
+  const [showAuth, setShowAuth] = useState(Boolean(signInOnly));
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState(auth.email ?? "");
   const [password, setPassword] = useState("");
@@ -21,6 +14,8 @@ export function AuthGate({ auth, onEmailSignIn, onPasswordSignIn, onSignUp, onRe
   const [resetSent, setResetSent] = useState(false);
 
   const busy = ["loading", "sending", "verifying"].includes(auth.status) || auth.syncStatus === "syncing";
+
+  useEffect(() => { saveLanguage(lang); }, [lang]);
 
   useEffect(() => {
     if (auth.email) setEmail(auth.email);
@@ -58,7 +53,7 @@ export function AuthGate({ auth, onEmailSignIn, onPasswordSignIn, onSignUp, onRe
       <div className="ob-splash">
         <div className="ob-splash-gradient" />
         <div className="ob-auth-overlay">
-          <button className="ob-auth-back" type="button" onClick={() => setShowAuth(false)}>
+          <button className="ob-auth-back" type="button" onClick={() => (signInOnly ? onCancel() : setShowAuth(false))}>
             ‹ {t("Назад", "Артқа", "Back")}
           </button>
           <div className="ob-auth-title">
@@ -79,7 +74,7 @@ export function AuthGate({ auth, onEmailSignIn, onPasswordSignIn, onSignUp, onRe
                 placeholder="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={busy} />
               <input className="ob-auth-input" type="password" autoComplete="current-password"
                 placeholder={t("пароль", "құпия сөз", "password")} value={password} onChange={(e) => setPassword(e.target.value)} disabled={busy} />
-              <button className="ob-auth-submit" type="submit" disabled={busy || !email.trim() || !password}>
+              <button className="qm-play" type="submit" disabled={busy || !email.trim() || !password}>
                 {auth.status === "sending" ? t("Входим…", "Кіру...", "Signing in…") : t("Войти", "Кіру", "Sign in")}
               </button>
               <button className="ob-skip-btn" type="button" disabled={busy || !email.trim() || resetSent} onClick={handleResetPassword}>
@@ -97,7 +92,7 @@ export function AuthGate({ auth, onEmailSignIn, onPasswordSignIn, onSignUp, onRe
               <input className="ob-auth-input" type="password" autoComplete="new-password"
                 placeholder={t("повторите пароль", "құпия сөзді қайталаңыз", "repeat password")} value={passwordConfirm} onChange={(e) => setPasswordConfirm(e.target.value)} disabled={busy} />
               {passwordError && <p className="ob-auth-error">{passwordError}</p>}
-              <button className="ob-auth-submit" type="submit" disabled={busy || !email.trim() || !password || !passwordConfirm}>
+              <button className="qm-play" type="submit" disabled={busy || !email.trim() || !password || !passwordConfirm}>
                 {auth.status === "sending" ? t("Создаём…", "Тіркелу...", "Creating…") : t("Создать аккаунт", "Тіркелу", "Create account")}
               </button>
             </form>
@@ -126,37 +121,37 @@ export function AuthGate({ auth, onEmailSignIn, onPasswordSignIn, onSignUp, onRe
   return (
     <div className="ob-splash">
       <div className="ob-splash-gradient" />
-      <div className="ob-splash-content">
+      <div className="ob-splash-content qm-first">
         <div>
-          <div className="ob-splash-title">KOKPAR 3D</div>
+          <div className="ob-splash-title">{t("Кокпар 3D", "Көкпар 3D", "Kokpar 3D", "Көк бөрү 3D")}</div>
           <p className="ob-splash-tagline">
-            Көкпар — игра всадников. Соберите конюшню, выигрывайте серке, поднимайтесь в аул-рейтинге.
-            <br /><span style={{ fontSize: "0.82em", opacity: 0.65 }}>The riders' game — build your stable, win serke, rise in the aul rankings.</span>
+            {t(
+              "Подними серке, ускачи от соперников и забрось в их цель.",
+              "Серкені көтер, қарсыластардан қашып, олардың нысанасына лақтыр.",
+              "Grab the serke, outride your rivals and throw it into their goal.",
+              "Серкени көтөр, атаандаштардан качып, алардын бутасына ыргыт."
+            )}
           </p>
         </div>
-        <div className="ob-splash-actions">
-          <button className="ob-splash-btn-primary" type="button" onClick={onGuestContinue}>
-            Ойнау · Играть · Play
-          </button>
-          <div className="ob-splash-btn-row">
-            <button className="ob-splash-btn-social" type="button" onClick={() => setShowAuth(true)}>
-              Кіру · Войти · Sign in
+        <div className="qm-langs" role="group" aria-label="Тіл · Язык · Language">
+          {LANGUAGES.map(({ id, name }) => (
+            <button key={id} type="button" className={`qm-lang${id === lang ? " active" : ""}`} aria-pressed={id === lang} onClick={() => setLang(id)}>
+              {name}
             </button>
-            {onGoogleSignIn && (
-              <button className="ob-splash-btn-social" type="button" onClick={onGoogleSignIn}>
-                Google
-              </button>
-            )}
-          </div>
-          <button className="ob-splash-btn-ghost" type="button" onClick={onGuestContinue}>
-            Қонақ · Гость · Guest
-          </button>
+          ))}
         </div>
+        <button className="qm-play" type="button" onClick={() => onPlay(lang)}>
+          {t("Играть", "Ойнау", "Play", "Ойноо")}
+        </button>
+        <button className="qm-account" type="button" onClick={() => setShowAuth(true)}>
+          {t("У меня есть аккаунт", "Менің аккаунтым бар", "I have an account", "Менин аккаунтум бар")}
+        </button>
         <p className="ob-splash-legal">
           {t(
             "Продолжая, вы принимаете правила игры и политику данных.",
             "Жалғастыру арқылы ойын ережелері мен деректер саясатын қабылдайсыз.",
-            "By continuing, you accept the game rules and data policy."
+            "By continuing, you accept the game rules and data policy.",
+            "Улантуу менен оюндун эрежелерин жана маалымат саясатын кабыл аласыз."
           )}
         </p>
       </div>

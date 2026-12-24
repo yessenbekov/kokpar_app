@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, CircleDot, Clipboard, Crown, DoorOpen, Link2, LogIn, Plus, Radio, RefreshCw, Shield, Users, X } from "lucide-react";
+import { Check, CircleDot, Clipboard, Crown, DoorOpen, Link2, Plus, Radio, RefreshCw, Shield, Users, X } from "lucide-react";
 import { onlineRoomStore } from "../app/onlineRooms.js";
 import { track } from "../app/analytics.js";
 
@@ -391,19 +391,11 @@ export function OnlineRoomLobby({
 
   if (!signedIn) {
     return (
-      <section className="online-lobby" aria-label={t("Онлайн комната", "Онлайн бөлме", "Online room")}>
-        <div className="lobby-empty">
-          <Radio size={18} strokeWidth={2.5} />
-          <div>
-            <strong>{t("Для онлайн-комнаты нужен аккаунт", "Онлайн бөлме үшін аккаунт қажет", "Account required for online room")}</strong>
-            <span>{t("Войди через email, чтобы создать комнату или подключиться к другу.", "Бөлме жасау немесе досқа қосылу үшін email арқылы кіріңіз.", "Sign in with email to create a room or join a friend.")}</span>
-          </div>
-        </div>
-        <button className="ready-button" type="button" onClick={onBackToLogin}>
-          <LogIn size={17} strokeWidth={2.6} />
-          <span>{t("Войти", "Кіру", "Sign in")}</span>
-        </button>
-      </section>
+      <div className="empty">
+        <strong>{t("Нужен аккаунт", "Аккаунт қажет", "You need an account", "Аккаунт керек")}</strong>
+        <span>{t("Войди, чтобы создать комнату или зайти к другу.", "Бөлме ашу немесе досқа қосылу үшін кір.", "Sign in to create a room or join a friend.", "Бөлмө ачуу же доско кошулуу үчүн кир.")}</span>
+        <button className="qm-play" type="button" onClick={onBackToLogin}>{t("Войти", "Кіру", "Sign in", "Кирүү")}</button>
+      </div>
     );
   }
 
@@ -415,7 +407,7 @@ export function OnlineRoomLobby({
           {room ? (
             <>
               {t("Комната", "Бөлме", "Room")} <b className="lobby-code">{room.code}</b>
-              {isHost && <span className="lobby-host-chip">host</span>}
+              {isHost && <span className="lobby-host-chip">{t("создатель", "иесі", "owner", "ээси")}</span>}
             </>
           ) : (
             t("Онлайн комната", "Онлайн бөлме", "Online room")
@@ -426,7 +418,7 @@ export function OnlineRoomLobby({
 
       {room && (
         <div className="lobby-settings-panel">
-          {isHost && <div className="lobby-settings-host-tag">{t("Только хост может менять", "Тек хост өзгерте алады", "Only host can change")}</div>}
+          {isHost && <div className="lobby-settings-host-tag">{t("Меняет только создатель комнаты", "Тек бөлме иесі өзгерте алады", "Only the room owner can change this", "Бөлмө ээси гана өзгөртө алат")}</div>}
           <div className="lobby-setting-row">
             <span className="lobby-setting-label"><Users size={13} strokeWidth={2.4} /> {t("Состав", "Құрам", "Teams")}</span>
             <div className="lobby-setting-pills">
@@ -553,7 +545,7 @@ export function OnlineRoomLobby({
                 onClick={() => updateTeam(team)}
                 disabled={busy}
               >
-                {team === "red" ? t("Қызыл", "Қызыл", "Red") : t("Көк", "Көк", "Blue")}
+                {team === "red" ? t("Красные", "Қызылдар", "Red", "Кызылдар") : t("Синие", "Көктер", "Blue", "Көктөр")}
               </button>
             ))}
             <button
@@ -627,7 +619,7 @@ export function OnlineRoomLobby({
             {!isSpectator && (
               <button className={playerReady ? "ready-button active" : "ready-button"} type="button" onClick={toggleReady} disabled={busy}>
                 <Check size={17} strokeWidth={2.6} />
-                <span>{playerReady ? t("Готов", "Дайын", "Ready") : t("Готовиться", "Дайындалу", "Get ready")}</span>
+                <span>{playerReady ? t("Готов", "Дайын", "Ready") : t("Я готов", "Мен дайынмын", "I am ready", "Мен даярмын")}</span>
               </button>
             )}
             <button className={isSpectator ? "ready-button" : "ready-button secondary"} type="button" onClick={leaveRoom} disabled={busy}>
