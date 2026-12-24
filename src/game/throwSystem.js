@@ -1,51 +1,123 @@
-import { clamp, normalize2D, rotate2D } from "./mathUtils.js";
-import { TEAM } from "./constants.js";
+import { clamp, distance2D, rotate2D, angleDelta } from "./mathUtils.js";
+import { GOAL_RADIUS } from "./constants.js";
 
-export const THROW_MIN_SPEED = 12;
-export const THROW_MAX_SPEED = 24;
-export const THROW_CHARGE_SECONDS = 0.92;
 export const THROW_GRAVITY = 14;
-export const THROW_PREVIEW_STEPS = 22;
-export const THROW_PREVIEW_STEP_SECONDS = 0.075;
-export const THROW_AIM_MAX_ANGLE = Math.PI * 0.18;
-export const THROW_AIM_RATE = 1.18;
+export const THROW_PREVIEW_STEPS = 40;
 export const THROW_READY_EXTRA_RADIUS = 8.5;
-export const THROW_HINT_EXTRA_RADIUS = 16;
 export const LOOSE_SERKE_HEIGHT = 0.72;
-export const CARRIED_SERKE_HEIGHT = 1.78;
+
+const PREVIEW_STEP_SECONDS = 0.05;
+const FLIGHT_SUBSTEPS = 3;
+const PREVIEW_READY_COLOR = "#12b535";
+const PREVIEW_AIM_COLOR = "#ffffff";
+const AIR_DRAG = -Math.log(0.988) * 60;
+
+// The charge sets how far the serke flies: it sweeps out to the full range and back until released
+const CHARGE_SECONDS = 1.15;
+const CHARGE_START = 0.12;
+const RANGE_MIN = 2.5;
+const RANGE_MAX = 15;
+const RANGE_PER_SPEED = 0.5;
+// The throw turns towards the goal by itself, but not behind the rider's back
+const AIM_ASSIST_ANGLE = Math.PI * 0.42;
+const AIM_ASSIST_EXTRA_RANGE = 8;
+
+// Kazan: only a serke dropping in over the rim counts, the wall and the rim bounce it off
+const KAZAN_RIM_HEIGHT = 2.15;
+const KAZAN_MOUTH_RADIUS = GOAL_RADIUS * 0.62;
+const KAZAN_WALL_RADIUS = GOAL_RADIUS * 0.8;
+const KAZAN_BOUNCE = 0.4;
+const KAZAN_RIM_HOP = 3.4;
+const CIRCLE_LANDING_HEIGHT = 1;
+
+const AI_ACCURACY_SCALE = 1.3; // accuracy at which the AI would never miss
+const AI_ERROR = 2.95; // in goal radii, at zero accuracy from a usual distance
+const AI_PRESSURE_RADIUS = 6;
+const AI_PRESSURE_ERROR = 1.35;
+
+/** One step of free flight, shared by the real serke and by the preview. */
+export function stepFlight(state, dt) {
+  const step = dt / FLIGHT_SUBSTEPS;
+  const drag = Math.exp(-AIR_DRAG * step);
+  for (let i = 0; i < FLIGHT_SUBSTEPS; i += 1) {
+    state.x += state.vx * step;
+    state.y += state.vy * step - THROW_GRAVITY * step * step * 0.5;
+    state.z += state.vz * step;
+    state.vy -= THROW_GRAVITY * step;
+    state.vx *= drag;
+    state.vz *= drag;
+  }
+}
+
+/** Whether a serke at this point has gone into the goal. */
+export function isInGoal(state, target, goalType) {
+  const distance = Math.hypot(state.x - target.x, state.z - target.z);
+  if (goalType !== "kazan") return distance <= GOAL_RADIUS && state.y <= CIRCLE_LANDING_HEIGHT;
+  return distance <= KAZAN_MOUTH_RADIUS && state.vy < 0 && state.y <= KAZAN_RIM_HEIGHT;
+}
+
+/** Bounces the serke off the kazan's rim and wall. Returns true if it touched. */
+export function bounceOffKazan(state, kazan, canGoIn = false) {
+  const dx = state.x - kazan.x;
+  const dz = state.z - kazan.z;
+  const distance = Math.hypot(dx, dz) || 0.001;
+  if (distance >= KAZAN_WALL_RADIUS || state.y > KAZAN_RIM_HEIGHT) return false;
+
+  const nx = dx / distance;
+  const nz = dz / distance;
+  const outwardSpeed = state.vx * nx + state.vz * nz;
+  const onRim = state.vy < 0 && state.y > KAZAN_RIM_HEIGHT - 0.6;
+
+  if (onRim) {
+    // Tips over to whichever side of the rim it hit; the wrong kazan always throws it out
+    const inside = canGoIn && distance < (KAZAN_MOUTH_RADIUS + KAZAN_WALL_RADIUS) / 2;
+    state.y = KAZAN_RIM_HEIGHT + 0.01;
+    state.vy = KAZAN_RIM_HOP;
+    state.vx = state.vx * 0.25 + nx * (inside ? -2.4 : 3);
+    state.vz = state.vz * 0.25 + nz * (inside ? -2.4 : 3);
+    return true;
+  }
+
+  state.x = kazan.x + nx * KAZAN_WALL_RADIUS;
+  state.z = kazan.z + nz * KAZAN_WALL_RADIUS;
+  if (outwardSpeed < 0) {
+    state.vx -= nx * outwardSpeed * (1 + KAZAN_BOUNCE);
+    state.vz -= nz * outwardSpeed * (1 + KAZAN_BOUNCE);
+  }
+  return true;
+}
 
 export function createThrowSystem({
   kokpar,
   match,
   player,
-  keys,
-  touchInput,
-  scoreRadius,
+  riders = [],
   scoringGoalFor,
-  goalDistanceFor,
   goalType,
   targetName,
   throwPreviewLine,
   throwPreviewGeometry,
   throwPreviewPositions,
   throwLandingMarker,
-  throwPointScores,
   clearContest,
   showMessage,
-  feedback
+  feedback,
+  requestThrow = null // a guest asks the host to throw
 }) {
+  const goalRadius = goalType === "kazan" ? KAZAN_MOUTH_RADIUS : GOAL_RADIUS;
+
   function forwardVector(rider) {
     return { x: Math.cos(rider.rotation), z: Math.sin(rider.rotation) };
   }
 
   function isThrownSerkeScoring() {
-    return throwPointScores(kokpar.flightTeam, kokpar.x, kokpar.y, kokpar.z, kokpar.flightTime);
+    return isInGoal(kokpar, scoringGoalFor(kokpar.flightTeam), goalType);
   }
 
   function resetThrowCharge() {
     kokpar.throwCharging = false;
     kokpar.throwCharge = 0;
-    kokpar.throwAimOffset = 0;
+    kokpar.throwOnTarget = false;
   }
 
   function startThrowCharge(rider) {
@@ -53,18 +125,9 @@ export function createThrowSystem({
     if (kokpar.holder !== rider || rider.throwCooldown > 0 || kokpar.contest.active) return false;
 
     kokpar.throwCharging = true;
-    kokpar.throwCharge = Math.max(kokpar.throwCharge, 0.16);
-    kokpar.throwAimOffset = 0;
-    showMessage("Готовишь бросок", "Отпусти Space, чтобы забросить серке.", 0.85);
+    kokpar.throwCharge = CHARGE_START;
+    kokpar.throwChargeRising = true;
     return true;
-  }
-
-  function throwAimInput() {
-    let input = 0;
-    if (keys.has("arrowleft") || keys.has("a")) input -= 1;
-    if (keys.has("arrowright") || keys.has("d")) input += 1;
-    input += touchInput.x;
-    return clamp(input, -1, 1);
   }
 
   function updateThrowCharge(dt) {
@@ -75,74 +138,84 @@ export function createThrowSystem({
       return;
     }
 
-    kokpar.throwAimOffset = clamp(
-      kokpar.throwAimOffset + throwAimInput() * THROW_AIM_RATE * dt,
-      -THROW_AIM_MAX_ANGLE,
-      THROW_AIM_MAX_ANGLE
-    );
-    kokpar.throwCharge = clamp(kokpar.throwCharge + dt / THROW_CHARGE_SECONDS, 0.16, 1);
+    // Holding on for too long brings the landing point back, so a missed moment comes round again
+    kokpar.throwCharge += (kokpar.throwChargeRising ? dt : -dt) / CHARGE_SECONDS;
+    if (kokpar.throwCharge >= 1) kokpar.throwChargeRising = false;
+    if (kokpar.throwCharge <= CHARGE_START) kokpar.throwChargeRising = true;
+    kokpar.throwCharge = clamp(kokpar.throwCharge, CHARGE_START, 1);
+    kokpar.throwOnTarget = predictThrowPath(player, kokpar.throwCharge).scores;
   }
 
   function releaseThrowCharge(rider) {
     if (!kokpar.throwCharging || kokpar.holder !== rider) return false;
 
     const power = kokpar.throwCharge;
-    const aimOffset = kokpar.throwAimOffset;
     resetThrowCharge();
-    return attemptThrow(rider, true, power, aimOffset);
+    return requestThrow ? requestThrow(rider, power) : attemptThrow(rider, true, power);
   }
 
-  function calculateThrowPlan(rider, chargePower = 0.78, aimOffset = 0) {
-    const forward = forwardVector(rider);
-    const side = { x: -forward.z, z: forward.x };
-    const carrySide = rider.team === TEAM.blue ? -1 : 1;
-    const startX = rider.x + forward.x * 1.15 + side.x * carrySide * 1.05;
-    const startZ = rider.z + forward.z * 1.15 + side.z * carrySide * 1.05;
-    const target = scoringGoalFor(rider.team);
-    const goalDistance = Math.hypot(target.x - startX, target.z - startZ);
-    const nearGoal = goalDistance <= scoreRadius + THROW_READY_EXTRA_RADIUS;
-    const riderSpeed = Math.hypot(rider.vx, rider.vz);
-    const power = clamp(chargePower, 0.2, 1);
-    const powerScale = 0.62 + power * 0.58;
+  function maxRange(rider) {
+    return RANGE_MAX + Math.hypot(rider.vx, rider.vz) * RANGE_PER_SPEED;
+  }
 
-    let aim, throwSpeed, vy;
-    if (nearGoal) {
-      const toGoal = normalize2D(target.x - startX, target.z - startZ);
-      const aimedGoal = rotate2D(toGoal, clamp(aimOffset, -THROW_AIM_MAX_ANGLE, THROW_AIM_MAX_ANGLE));
-      aim = normalize2D(aimedGoal.x * 0.88 + forward.x * 0.12, aimedGoal.z * 0.88 + forward.z * 0.12);
-      if (goalType === "kazan") {
-        // Kazan needs a soft arcing drop — ignore rider speed so the ball lands in the bowl
-        throwSpeed = clamp(goalDistance * 0.92 * powerScale, THROW_MIN_SPEED * 0.28, 14);
-        vy = (4.6 + clamp(goalDistance / 8, 0, 2.0)) * (0.80 + power * 0.42);
-      } else {
-        throwSpeed = clamp((goalDistance * 1.18 + riderSpeed * 0.28) * powerScale, THROW_MIN_SPEED * 0.5, THROW_MAX_SPEED * 1.12);
-        vy = (4.1 + clamp(goalDistance / 10, 0, 2.1)) * (0.75 + power * 0.55);
-      }
-    } else {
-      // Free throw: distance is driven by rider momentum — standing still = short lob only
-      const sideAim = { x: -forward.z, z: forward.x };
-      const offsetFactor = Math.tan(clamp(aimOffset, -THROW_AIM_MAX_ANGLE, THROW_AIM_MAX_ANGLE));
-      aim = normalize2D(forward.x + sideAim.x * offsetFactor, forward.z + sideAim.z * offsetFactor);
-      throwSpeed = clamp(riderSpeed * 1.55 + power * 5, THROW_MIN_SPEED * 0.22, THROW_MAX_SPEED * 1.1);
-      vy = (2.2 + riderSpeed * 0.12) * (0.7 + power * 0.5);
-    }
+  /** Velocity that brings the serke from the rider's hand down to the given distance. */
+  function launch(direction, range) {
+    const landingHeight = goalType === "kazan" ? KAZAN_RIM_HEIGHT : LOOSE_SERKE_HEIGHT;
+    // The kazan needs a high arc that drops in from above, the circle a flatter swing
+    const flightSeconds = goalType === "kazan" ? 0.95 + range * 0.022 : 0.62 + range * 0.03;
+    const speed = (range * AIR_DRAG) / (1 - Math.exp(-AIR_DRAG * flightSeconds));
 
     return {
-      x: startX,
-      y: CARRIED_SERKE_HEIGHT + 0.22,
-      z: startZ,
-      vx: aim.x * throwSpeed + rider.vx * 0.22,
-      vy,
-      vz: aim.z * throwSpeed + rider.vz * 0.22
+      x: kokpar.x,
+      y: kokpar.y,
+      z: kokpar.z,
+      vx: direction.x * speed,
+      vy: (landingHeight - kokpar.y) / flightSeconds + THROW_GRAVITY * flightSeconds * 0.5,
+      vz: direction.z * speed
     };
   }
 
-  function attemptThrow(rider, active = false, chargePower = 0.78, aimOffset = 0) {
+  function aimDirection(rider) {
+    const forward = forwardVector(rider);
+    const target = scoringGoalFor(rider.team);
+    const distance = distance2D(kokpar, target);
+    if (distance > maxRange(rider) + AIM_ASSIST_EXTRA_RANGE) return forward;
+
+    const turn = angleDelta(Math.atan2(target.z - kokpar.z, target.x - kokpar.x), rider.rotation);
+    // Facing away from the goal the throw goes where the horse is heading
+    if (Math.abs(turn) > Math.PI * 0.75) return forward;
+    return rotate2D(forward, clamp(turn, -AIM_ASSIST_ANGLE, AIM_ASSIST_ANGLE));
+  }
+
+  function isFacingGoal(rider) {
+    const target = scoringGoalFor(rider.team);
+    return Math.abs(angleDelta(Math.atan2(target.z - rider.z, target.x - rider.x), rider.rotation)) <= AIM_ASSIST_ANGLE;
+  }
+
+  function calculateThrowPlan(rider, chargePower) {
+    return launch(aimDirection(rider), RANGE_MIN + (maxRange(rider) - RANGE_MIN) * clamp(chargePower, 0, 1));
+  }
+
+  // AI riders aim at the middle and miss by an amount set by their accuracy, distance and pressure
+  function calculateAIThrowPlan(rider, accuracy) {
+    const target = scoringGoalFor(rider.team);
+    const distance = distance2D(kokpar, target);
+    const pressed = riders.some((other) => other.team !== rider.team && distance2D(other, rider) < AI_PRESSURE_RADIUS);
+    const error = (1 - clamp(accuracy / AI_ACCURACY_SCALE, 0, 1)) * AI_ERROR * goalRadius * (0.5 + distance / 24) * (pressed ? AI_PRESSURE_ERROR : 1);
+    const spread = () => (Math.random() + Math.random() - 1) * error * 2;
+    const range = clamp(distance + spread(), RANGE_MIN, maxRange(rider));
+    return launch(rotate2D(aimDirection(rider), Math.atan2(spread() * 0.6, distance)), range);
+  }
+
+  function attemptThrow(rider, active = false, power = 0.78) {
     if (match.phase !== "live" || match.over) return false;
     if (kokpar.holder !== rider || rider.throwCooldown > 0) return false;
     if (kokpar.contest.active) return false;
 
-    const throwPlan = calculateThrowPlan(rider, chargePower, aimOffset);
+    if (!active && !isFacingGoal(rider)) return false;
+
+    // For AI riders the power stands for accuracy
+    const throwPlan = active ? calculateThrowPlan(rider, power) : calculateAIThrowPlan(rider, power);
 
     kokpar.holder = null;
     kokpar.flightTeam = rider.team;
@@ -164,38 +237,25 @@ export function createThrowSystem({
     clearContest();
     feedback.throw();
 
-    if (active || rider.human) {
-      showMessage("Бросок!", `Серке летит в ${targetName()}.`, 0.9);
+    if (rider.human) {
+      showMessage("Бросок!", "", 0.7);
     }
 
     return true;
   }
 
-  function predictThrowPath(rider, chargePower, aimOffset = 0) {
-    const state = calculateThrowPlan(rider, chargePower, aimOffset);
-    const points = [];
+  function predictThrowPath(rider, chargePower) {
+    const state = calculateThrowPlan(rider, chargePower);
+    const target = scoringGoalFor(rider.team);
+    const points = [{ x: state.x, y: state.y, z: state.z }];
     let scores = false;
-    let flightTime = 0;
 
-    for (let i = 0; i <= THROW_PREVIEW_STEPS; i += 1) {
+    while (points.length <= THROW_PREVIEW_STEPS) {
+      stepFlight(state, PREVIEW_STEP_SECONDS);
       points.push({ x: state.x, y: Math.max(state.y, LOOSE_SERKE_HEIGHT), z: state.z });
-
-      if (throwPointScores(rider.team, state.x, state.y, state.z, flightTime)) {
-        scores = true;
-      }
-
-      state.vy -= THROW_GRAVITY * THROW_PREVIEW_STEP_SECONDS;
-      state.x += state.vx * THROW_PREVIEW_STEP_SECONDS;
-      state.y += state.vy * THROW_PREVIEW_STEP_SECONDS;
-      state.z += state.vz * THROW_PREVIEW_STEP_SECONDS;
-      state.vx *= Math.pow(0.988, THROW_PREVIEW_STEP_SECONDS * 60);
-      state.vz *= Math.pow(0.988, THROW_PREVIEW_STEP_SECONDS * 60);
-      flightTime += THROW_PREVIEW_STEP_SECONDS;
-
-      if (state.y <= LOOSE_SERKE_HEIGHT) {
-        points.push({ x: state.x, y: LOOSE_SERKE_HEIGHT, z: state.z });
-        break;
-      }
+      scores = isInGoal(state, target, goalType);
+      if (scores || state.y <= LOOSE_SERKE_HEIGHT) break;
+      if (goalType === "kazan" && bounceOffKazan(state, target)) break;
     }
 
     return { points, scores };
@@ -208,7 +268,7 @@ export function createThrowSystem({
       return;
     }
 
-    const preview = predictThrowPath(player, kokpar.throwCharge, kokpar.throwAimOffset);
+    const preview = predictThrowPath(player, kokpar.throwCharge);
     const points = preview.points;
     if (points.length < 2) {
       throwPreviewLine.visible = false;
@@ -225,14 +285,14 @@ export function createThrowSystem({
 
     throwPreviewGeometry.setDrawRange(0, points.length);
     throwPreviewGeometry.attributes.position.needsUpdate = true;
-    throwPreviewLine.material.color.set(preview.scores ? "#f0c347" : "#f7e7b8");
-    throwPreviewLine.material.opacity = preview.scores ? 0.94 : 0.72;
+    throwPreviewLine.material.color.set(preview.scores ? PREVIEW_READY_COLOR : PREVIEW_AIM_COLOR);
+    throwPreviewLine.material.opacity = preview.scores ? 1 : 0.8;
     throwPreviewLine.visible = true;
 
     const landing = points[points.length - 1];
-    throwLandingMarker.position.set(landing.x, 0.16, landing.z);
-    throwLandingMarker.material.color.set(preview.scores ? "#f0c347" : "#f7e7b8");
-    throwLandingMarker.material.opacity = preview.scores ? 0.94 : 0.72;
+    throwLandingMarker.position.set(landing.x, goalType === "kazan" && preview.scores ? KAZAN_RIM_HEIGHT + 0.15 : 0.3, landing.z);
+    throwLandingMarker.material.color.set(preview.scores ? PREVIEW_READY_COLOR : PREVIEW_AIM_COLOR);
+    throwLandingMarker.material.opacity = preview.scores ? 1 : 0.8;
     throwLandingMarker.scale.setScalar((preview.scores ? 1.2 : 0.95) + Math.sin(time * 9) * 0.04);
     throwLandingMarker.visible = true;
   }

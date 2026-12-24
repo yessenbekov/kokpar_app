@@ -3,7 +3,7 @@ let ctx = null;
 let clickBuf = null;
 let loadStarted = false;
 
-function getCtx() {
+export function getCtx() {
   if (ctx) return ctx;
   const Cls = window.AudioContext ?? window.webkitAudioContext;
   if (!Cls) return null;

@@ -11,9 +11,21 @@ export function TouchControls({
   bodyCheckCooldown,
   bodyCheckReady,
   holdsSerke,
+  opponentHoldsSerke,
+  contestMode,
+  throwState,
   lang
 }) {
-  const t = (ru, kz, en) => lang === "kz" ? kz : lang === "en" ? (en ?? ru) : ru;
+  const t = (ru, kz, en) => lang === "kz" || lang === "ky" ? kz : lang === "en" ? (en ?? ru) : ru;
+  const actionLabel = contestMode
+    ? contestMode === "mounted" ? t("Тяни", "Тарт", "Pull") : t("Тесни", "Ығыстыр", "Push")
+    : throwState
+    ? throwState === "ready" ? t("Отпускай!", "Жібер!", "Release!") : t("Целься…", "Көзде…", "Aim…")
+    : holdsSerke
+    ? t("Бросить", "Лақтыру", "Throw")
+    : opponentHoldsSerke
+      ? t("Отобрать", "Тартып алу", "Steal")
+      : t("Поднять", "Көтеру", "Pick up");
   return (
     <section className="touch-controls" aria-label="Сенсорное управление">
       <div
@@ -37,11 +49,11 @@ export function TouchControls({
         <button
           className={`touch-btn-dash${bodyCheckActive ? " active" : ""}${(!bodyCheckActive && !bodyCheckReady) ? " cooldown" : ""}`}
           type="button"
-          aria-label="Рывок"
+          aria-label={t("Рывок", "Ұмтылу", "Dash")}
           onPointerDown={onBodyCheck}
           onContextMenu={(event) => event.preventDefault()}
         >
-          <span className="touch-btn-dash-label">Рывок</span>
+          <span className="touch-btn-dash-label">{t("Рывок", "Ұмтылу", "Dash")}</span>
           {bodyCheckCooldown > 0 && (
             <span className="touch-btn-dash-cd">{(bodyCheckCooldown * 1.45).toFixed(1)}с</span>
           )}
@@ -49,7 +61,7 @@ export function TouchControls({
         <button
           className="touch-btn-serke"
           type="button"
-          aria-label={holdsSerke ? t("Бросить", "Лақтыру", "Throw") : t("Поднять серке", "Серкені көтеру", "Pick up")}
+          aria-label={actionLabel}
           onPointerDown={onActionPress}
           onPointerUp={onActionRelease}
           onPointerCancel={onActionRelease}
@@ -58,7 +70,7 @@ export function TouchControls({
         >
           <span className="touch-btn-serke-diamond" />
           <span className="touch-btn-serke-label">
-            {holdsSerke ? t("Бросить", "Лақтыру", "Throw") : t("Поднять", "Көтеру", "Pick up")}
+            {actionLabel}
           </span>
         </button>
       </div>

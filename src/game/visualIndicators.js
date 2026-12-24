@@ -77,14 +77,14 @@ export function createPlayerGroundMarker() {
   const group = new THREE.Group();
 
   const ringMat = new THREE.MeshBasicMaterial({
-    color: "#ff2020",
+    color: "#ffffff",
     transparent: true,
     opacity: 0.82,
     depthWrite: false,
     side: THREE.DoubleSide
   });
   const discMat = new THREE.MeshBasicMaterial({
-    color: "#ff3030",
+    color: "#ffffff",
     transparent: true,
     opacity: 0.22,
     depthWrite: false,
@@ -108,31 +108,44 @@ export function createPlayerGroundMarker() {
   return group;
 }
 
+// Pointer with rounded corners, its tip at the origin
+function pointerGeometry(margin) {
+  const shape = new THREE.Shape();
+  const corners = [[0, 0], [0.62, 0.86], [-0.62, 0.86]];
+  const center = [0, 0.57];
+  const points = corners.map(([x, y]) => {
+    const length = Math.hypot(x - center[0], y - center[1]);
+    const grow = 1 + margin / length;
+    return new THREE.Vector2(center[0] + (x - center[0]) * grow, center[1] + (y - center[1]) * grow);
+  });
+  points.forEach((corner, index) => {
+    const previous = points[(index + 2) % 3];
+    const next = points[(index + 1) % 3];
+    const from = corner.clone().lerp(previous, 0.2);
+    const to = corner.clone().lerp(next, 0.2);
+    if (index === 0) shape.moveTo(from.x, from.y);
+    else shape.lineTo(from.x, from.y);
+    shape.quadraticCurveTo(corner.x, corner.y, to.x, to.y);
+  });
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape, 8);
+}
+
 export function createPlayerArrowMarker() {
   const group = new THREE.Group();
+  const material = (color, opacity) =>
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false, toneMapped: false });
 
-  const mat = new THREE.MeshBasicMaterial({
-    color: "#3dff6e",
-    transparent: true,
-    opacity: 0.92,
-    depthTest: false,
-    depthWrite: false
-  });
+  const outline = new THREE.Mesh(pointerGeometry(0.2), material("#1d140c", 0.85));
+  outline.renderOrder = 15;
+  group.add(outline);
 
-  // Shaft
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.52, 10), mat.clone());
-  shaft.position.y = 0.26;
-  group.add(shaft);
-
-  // Arrowhead pointing down
-  const head = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.38, 12), mat.clone());
-  head.rotation.z = Math.PI;
-  head.position.y = -0.05;
-  group.add(head);
+  const fill = new THREE.Mesh(pointerGeometry(0), material("#ffffff", 1));
+  fill.renderOrder = 16;
+  group.add(fill);
 
   group.visible = false;
-  group.renderOrder = 15;
-  group.userData.parts = [shaft, head];
+  group.userData.fill = fill;
   return group;
 }
 

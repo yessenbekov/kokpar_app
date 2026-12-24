@@ -1,4 +1,4 @@
-import { isSupabaseConfigured, supabase } from "./supabaseClient.js";
+import { isSupabaseConfigured, supabase, supabaseKey, supabaseUrl } from "./supabaseClient.js";
 import { onlineMatchStore } from "./onlineMatches.js";
 
 const ROOM_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -117,13 +117,62 @@ async function fetchRoom(roomId) {
   };
 }
 
+// Rooms whose owner vanished. Migration 018 adds the function; without it only the old rooms stay around
+async function closeAbandonedRooms() {
+  const { error } = await supabase.rpc("close_abandoned_rooms");
+  if (error) console.warn("abandoned rooms were not closed", error.message);
+}
+
+const ABANDONED_AFTER_MS = 5 * 60 * 1000;
+
+/** Rooms this player opened and did not close. `before` spares those renewed since then. */
+async function closeOwnRooms(userId, before = null) {
+  let query = supabase.from("online_rooms").delete().eq("host_user_id", userId).eq("status", "lobby");
+  if (before) query = query.lt("updated_at", before);
+  const { error } = await query;
+  if (error) console.warn("own rooms were not closed", error.message);
+}
+
 export const onlineRoomStore = {
   normalizeCode,
+
+  /** While in the lobby: the owner shows the room is alive, the others check that it still is. */
+  async keepAlive(room, isHost) {
+    if (isHost) {
+      // The database sets updated_at itself on any update
+      const { error } = await supabase.from("online_rooms").update({ status: "lobby" }).eq("id", room.id).eq("status", "lobby");
+      if (error) throw queryError(error, "Нет связи с комнатой");
+    } else {
+      await closeAbandonedRooms();
+    }
+    return fetchRoom(room.id);
+  },
+
+  /**
+   * Leaving as the page closes. Nothing can be awaited by then, so this returns a function that
+   * already has everything it needs and sends one request that outlives the page.
+   */
+  async prepareExit(room, userId) {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) return null;
+    const path = room.hostUserId === userId
+      ? `online_rooms?id=eq.${room.id}`
+      : `online_room_players?room_id=eq.${room.id}&user_id=eq.${userId}`;
+    return () => {
+      fetch(`${supabaseUrl}/rest/v1/${path}`, {
+        method: "DELETE",
+        keepalive: true,
+        headers: { apikey: supabaseKey, Authorization: `Bearer ${token}` }
+      }).catch(() => {});
+    };
+  },
 
   async create({ profile, selectedHorse, settings }) {
     if (!isSupabaseConfigured || !supabase) throw new Error("Supabase не настроен");
 
     const user = await currentUser();
+    await closeOwnRooms(user.id); // one player, one room
     let roomRow = null;
     let lastError = null;
 
@@ -164,6 +213,7 @@ export const onlineRoomStore = {
     if (roomCode.length < 4) throw new Error("Введи код комнаты");
 
     const user = await currentUser();
+    await closeAbandonedRooms();
     const cutoff = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
     const { data: roomRow, error: roomError } = await supabase
       .from("online_rooms")
@@ -183,7 +233,14 @@ export const onlineRoomStore = {
       throw new Error("Комната заполнена");
     }
 
-    await upsertPlayer(roomRow.id, user, profile, selectedHorse, settings.teamSide);
+    // The smaller team gets the newcomer: two friends should end up on opposite sides
+    const others = activePlayers.filter((p) => p.userId !== user.id);
+    const blues = others.filter((p) => p.team === "blue").length;
+    const reds = others.length - blues;
+    const teamSide = isSpectator ? "spectator"
+      : blues === reds && blues < roomRow.team_size ? settings.teamSide
+        : blues <= reds ? "blue" : "red";
+    await upsertPlayer(roomRow.id, user, profile, selectedHorse, teamSide);
     return { ...(await fetchRoom(roomRow.id)), currentUserId: user.id };
   },
 
@@ -292,11 +349,17 @@ export const onlineRoomStore = {
   async listOpenRooms() {
     if (!isSupabaseConfigured || !supabase) throw new Error("Supabase не настроен");
 
+    const user = await currentUser();
+    await Promise.all([
+      closeAbandonedRooms(),
+      closeOwnRooms(user.id, new Date(Date.now() - ABANDONED_AFTER_MS).toISOString())
+    ]);
     const cutoff = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
     const { data, error } = await supabase
       .from("online_rooms")
       .select("*")
       .eq("status", "lobby")
+      .neq("host_user_id", user.id) // whoever looks at the list is not in a room of their own
       .gte("created_at", cutoff)
       .order("created_at", { ascending: false })
       .limit(20);

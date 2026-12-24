@@ -21,12 +21,13 @@ const INTRO_DURATION = 3.5;
 const INTRO_START = new THREE.Vector3(0, 200, 60);
 const INTRO_END = new THREE.Vector3(START_CAMERA_POSITION.x, START_CAMERA_POSITION.y, START_CAMERA_POSITION.z);
 
-export function createCameraSystem({ camera, player, kokpar, match, contestCandidates, scoringGoalFor }) {
+export function createCameraSystem({ camera, player, kokpar, match, contestCandidates, scoringGoalFor, initialMode, minHeight = null }) {
   const cameraTrack = new THREE.Vector3();
   const cameraTrackTarget = new THREE.Vector3();
   const cameraDesired = new THREE.Vector3();
   const cameraLookAt = new THREE.Vector3();
-  let cameraModeIndex = 3;
+  let cameraModeIndex = CAMERA_MODES.findIndex(({ id }) => id === initialMode);
+  if (cameraModeIndex < 0) cameraModeIndex = CAMERA_MODES.findIndex(({ id }) => id === "broadcast");
   let introTimer = INTRO_DURATION;
 
   function currentCameraMode() {
@@ -38,9 +39,17 @@ export function createCameraSystem({ camera, player, kokpar, match, contestCandi
     return currentCameraMode();
   }
 
-  function updateCamera(dt) {
-    const CONTEST_RADIUS = 5.4;
+  function setCameraMode(id) {
+    const index = CAMERA_MODES.findIndex((mode) => mode.id === id);
+    if (index >= 0) cameraModeIndex = index;
+  }
 
+  function aim() {
+    if (minHeight) camera.position.y = Math.max(camera.position.y, minHeight(camera.position.x, camera.position.z));
+    camera.lookAt(cameraLookAt);
+  }
+
+  function updateCamera(dt) {
     if (introTimer > 0) {
       introTimer -= dt;
       const progress = 1 - Math.max(introTimer, 0) / INTRO_DURATION;
@@ -49,7 +58,7 @@ export function createCameraSystem({ camera, player, kokpar, match, contestCandi
       cameraLookAt.set(0, 1, START_CAMERA_FOCUS_Z);
       camera.fov += (64 - camera.fov) * (1 - Math.pow(0.05, dt));
       camera.updateProjectionMatrix();
-      camera.lookAt(cameraLookAt);
+      aim();
       return;
     }
 
@@ -70,7 +79,7 @@ export function createCameraSystem({ camera, player, kokpar, match, contestCandi
       camera.position.lerp(cameraDesired, goalEase);
       camera.fov += (50 - camera.fov) * (1 - Math.pow(0.035, dt));
       camera.updateProjectionMatrix();
-      camera.lookAt(cameraLookAt);
+      aim();
       return;
     }
 
@@ -90,7 +99,7 @@ export function createCameraSystem({ camera, player, kokpar, match, contestCandi
       camera.position.lerp(cameraDesired, countdownEase);
       camera.fov += (targetFov - camera.fov) * (1 - Math.pow(0.03, dt));
       camera.updateProjectionMatrix();
-      camera.lookAt(cameraLookAt);
+      aim();
       return;
     }
 
@@ -98,7 +107,7 @@ export function createCameraSystem({ camera, player, kokpar, match, contestCandi
       const mounted = kokpar.contest.mode === "mounted";
       const focusRiders = mounted
         ? [kokpar.contest.holder, kokpar.contest.challenger].filter(Boolean)
-        : contestCandidates(CONTEST_RADIUS + 0.25);
+        : contestCandidates();
       const focusDivisor = focusRiders.length + 1;
       const focusX = (kokpar.x + focusRiders.reduce((total, rider) => total + rider.x, 0)) / focusDivisor;
       const focusZ = (kokpar.z + focusRiders.reduce((total, rider) => total + rider.z, 0)) / focusDivisor;
@@ -113,7 +122,7 @@ export function createCameraSystem({ camera, player, kokpar, match, contestCandi
       camera.position.lerp(cameraDesired, 1 - Math.pow(0.01, dt));
       camera.fov += (targetFov - camera.fov) * (1 - Math.pow(0.035, dt));
       camera.updateProjectionMatrix();
-      camera.lookAt(cameraLookAt);
+      aim();
       return;
     }
 
@@ -176,12 +185,13 @@ export function createCameraSystem({ camera, player, kokpar, match, contestCandi
     camera.position.lerp(cameraDesired, cameraEase);
     camera.fov += (targetFov - camera.fov) * (1 - Math.pow(0.04, dt));
     camera.updateProjectionMatrix();
-    camera.lookAt(cameraLookAt);
+    aim();
   }
 
   return {
     updateCamera,
     currentCameraMode,
-    cycleCameraMode
+    cycleCameraMode,
+    setCameraMode
   };
 }

@@ -4,6 +4,8 @@ import { TEAM, WORLD } from "./constants.js";
 const TEAM_GUARD_RADIUS = 15;
 const TEAM_LANE_THREAT_RADIUS = 17;
 const TEAM_LANE_THREAT_LOOKAHEAD = 38;
+const STEER_LOOKAHEAD = 12;
+const STEER_CLEARANCE = 4.2;
 const START_LINE_Z = WORLD.height / 2;
 const START_LANE_DEPTH = 17;
 const START_LANE_FIELD_BUFFER = 5.0;
@@ -200,6 +202,34 @@ export function createAISystem({
     return clampFieldTarget(offsetPoint(base, protectedPoint, side));
   }
 
+  function acrossWay(from, to) {
+    const way = normalize2D(to.x - from.x, to.z - from.z);
+    return { x: -way.z, z: way.x };
+  }
+
+  // The carrier rides round an opponent standing in the way, on the side with more room
+  function steerAround(rider, target, opponents) {
+    const way = normalize2D(target.x - rider.x, target.z - rider.z);
+    const side = { x: -way.z, z: way.x };
+    let obstacle = null;
+    opponents.forEach((opponent) => {
+      const dx = opponent.x - rider.x;
+      const dz = opponent.z - rider.z;
+      const ahead = dx * way.x + dz * way.z;
+      const across = dx * side.x + dz * side.z;
+      if (ahead < 1 || ahead > STEER_LOOKAHEAD || Math.abs(across) > STEER_CLEARANCE) return;
+      if (!obstacle || ahead < obstacle.ahead) obstacle = { ahead, across };
+    });
+    if (!obstacle || distance2D(rider, target) < obstacle.ahead) return target;
+
+    const turn = obstacle.across > 0 ? -1 : 1;
+    const offset = obstacle.across + turn * STEER_CLEARANCE;
+    return {
+      x: rider.x + way.x * obstacle.ahead + side.x * offset,
+      z: rider.z + way.z * obstacle.ahead + side.z * offset
+    };
+  }
+
   function applyDifficulty(plan) {
     return {
       ...plan,
@@ -211,7 +241,7 @@ export function createAISystem({
   function chooseAITargetRaw(rider) {
     const teammates = ridersForTeam(rider.team);
     const opponents = ridersForTeam(opponentTeam(rider.team));
-    const aiTeammates = teammates.filter((teammate) => !teammate.human);
+    const aiTeammates = teammates.filter((teammate) => !teammate.human && !teammate.remote);
     const aiIndex = Math.max(0, aiTeammates.indexOf(rider));
     const side = rider.name.charCodeAt(0) % 2 === 0 ? 1 : -1;
 
@@ -221,7 +251,7 @@ export function createAISystem({
       if (holder === rider) {
         return {
           role: "carrier",
-          target: scoringGoalFor(rider.team),
+          target: steerAround(rider, scoringGoalFor(rider.team), opponents),
           urgency: 1.12,
           closeRadius: 2,
           wander: 0.8
@@ -314,7 +344,8 @@ export function createAISystem({
         const interceptBase = pointBetween(predicted, holderGoal, 0.28);
         return {
           role: "lane_blocker",
-          target: clampFieldTarget(offsetPoint(interceptBase, holderGoal, side * 5.5)),
+          target: clampFieldTarget(offsetPoint(interceptBase, holderGoal, side * 1.5)),
+          blockFacing: acrossWay(holder, holderGoal),
           urgency: 1.06,
           closeRadius: 2.8,
           wander: 0.8

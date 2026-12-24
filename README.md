@@ -64,7 +64,7 @@ Away from immediate pressure, teammates form an escort lane toward the scoring t
 Small overhead markers highlight the serke carrier, active contests, and teammate support roles during possession.
 Mounted tug-of-war shows a floating pull arrow between riders, colored by the team currently winning the struggle.
 When you are part of a mounted tug, holding `Space` or the mobile action button builds pull effort and spends stamina.
-Match feedback includes synthesized whistle, possession, contact, throw, out-of-bounds, and goal sounds plus vibration where the browser supports it.
+Match audio uses real CC0 recordings (`public/sounds/match`, sources in its `CREDITS.md`): hooves of the player and nearby horses, crowd, wind, whistle, hits, throws and goals. A synthesized sound stands in when a recording has not loaded. Phones that support it also vibrate.
 A compact field radar shows both targets, riders, loose serke, active possession, contests, and supporting teammates.
 Defenders can attempt a timed body check: a clean high-speed hit can dislodge the serke, while weaker contact pushes the rider or starts a mounted tug contest.
 
@@ -108,7 +108,7 @@ Current model convention: local `+X` faces forward, local `+Y` is up, and the ri
 ## Next ideas
 
 - Continue splitting the match runtime into arena, rules, AI, and camera systems
-- Add real horse animation blending and production sound
+- Add real horse animation blending
 - Expand the stable/garage with accessories and rider kit
 - Add post-match rewards and profile progression
 - Expand mode selection with wild kokpar and tournament

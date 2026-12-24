@@ -4,12 +4,13 @@ import { ownedHorseById, selectedHorseFromProfile } from "./playerProfile.js";
 
 export const DEFAULT_SETTINGS = {
   modeId: DEFAULT_MODE_ID,
-  goalType: "circle",
+  goalType: "kazan",
   teamSize: 3,
   matchMinutes: 2,
   horseType: DEFAULT_HORSE_TYPE_ID,
   teamSide: "blue",
   difficulty: "normal",
+  venue: "stadium",
   lightPreset: "golden"
 };
 
@@ -24,7 +25,7 @@ export function settingsFromProfile(profile = {}) {
 
   return {
     modeId: mode.id,
-    goalType: mode.goalLocked ? mode.defaultGoalType : preferences.goalType === "kazan" ? "kazan" : mode.defaultGoalType,
+    goalType: mode.goalLocked ? mode.defaultGoalType : ["circle", "kazan"].includes(preferences.goalType) ? preferences.goalType : mode.defaultGoalType,
     teamSize: [1, 3, 4, 5].includes(Number(preferences.teamSize)) ? Number(preferences.teamSize) : DEFAULT_SETTINGS.teamSize,
     matchMinutes: [2, 3, 5].includes(Number(preferences.matchMinutes))
       ? Number(preferences.matchMinutes)
@@ -38,10 +39,12 @@ export function settingsFromProfile(profile = {}) {
     horseBond: selectedHorse.bond ?? 0,
     teamSide: preferences.teamSide === "red" ? "red" : "blue",
     difficulty: ["easy", "normal", "hard", "imba"].includes(preferences.difficulty) ? preferences.difficulty : DEFAULT_SETTINGS.difficulty,
+    venue: preferences.venue === "steppe" ? "steppe" : DEFAULT_SETTINGS.venue,
     lightPreset: ["golden", "midday"].includes(preferences.lightPreset) ? preferences.lightPreset : DEFAULT_SETTINGS.lightPreset,
     lang: preferences.lang ?? null,
     sfxVol: preferences.sfxVol ?? null,
     musicVol: preferences.musicVol ?? null,
+    menuSound: preferences.menuSound !== false,
     vibration: preferences.vibration !== undefined ? preferences.vibration : null,
     cameraMode: preferences.cameraMode ?? null,
     leftHand: preferences.leftHand !== undefined ? preferences.leftHand : null,
@@ -119,10 +122,12 @@ export function readUrlSettings(profile) {
     horseBond: selectedHorse.bond ?? 0,
     teamSide: params.get("side") === "red" || params.get("teamSide") === "red" ? "red" : profileSettings.teamSide,
     difficulty: ["easy", "normal", "hard", "imba"].includes(params.get("difficulty")) ? params.get("difficulty") : profileSettings.difficulty,
+    venue: ["steppe", "stadium"].includes(params.get("venue")) ? params.get("venue") : profileSettings.venue,
     lightPreset: ["golden", "midday"].includes(params.get("lightPreset")) ? params.get("lightPreset") : profileSettings.lightPreset,
     lang: profileSettings.lang,
     sfxVol: profileSettings.sfxVol,
     musicVol: profileSettings.musicVol,
+    menuSound: profileSettings.menuSound,
     vibration: profileSettings.vibration,
     cameraMode: profileSettings.cameraMode,
     leftHand: profileSettings.leftHand,
@@ -133,4 +138,9 @@ export function readUrlSettings(profile) {
 
 export function shouldAutoStart() {
   return new URLSearchParams(window.location.search).get("start") === "1";
+}
+
+/** The page was opened from a friend's room link. */
+export function hasRoomInvite() {
+  return Boolean(new URLSearchParams(window.location.search).get("room"));
 }

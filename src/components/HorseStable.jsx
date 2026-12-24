@@ -1,33 +1,10 @@
 import { useEffect, useState } from "react";
-import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
-import { COAT_PRESETS, DEFAULT_HORSE_TYPE_ID, HORSE_TYPES, coatPresetById, horseTypeById } from "../game/horseTypes.js";
+import { Check, Pencil, Trash2, X } from "lucide-react";
+import { horseTypeById } from "../game/horseTypes.js";
 import { itemById } from "../app/shopItems.js";
+import { HorseThumb } from "./HorseThumb.jsx";
+import { horseRatings, horseRole } from "./horseText.js";
 import { HorseViewer3D } from "./HorseViewer3D.jsx";
-
-function clamp(value, min, max) {
-  return Math.min(max, Math.max(min, value));
-}
-
-function ratingFor(score) {
-  return Math.round(clamp(score * 72, 45, 96));
-}
-
-function statRowsFor(horse, t) {
-  const s = horse.stats;
-  return [
-    { label: t("Скорость",  "Жылдамдық", "Speed"),   score: s.speed },
-    { label: t("Разгон",    "Үдеу",      "Accel."),  score: s.acceleration },
-    { label: t("Поворот",   "Бұрылыс",   "Turn"),    score: (s.turn + s.grip + s.brake) / 3 },
-    { label: t("Стамина",   "Шыдамдылық","Stamina"), score: (1 / s.staminaDrain + s.staminaRecovery) / 2 },
-    { label: t("Борьба",    "Күрес",     "Contest"), score: (s.contestPower + s.tacklePower + s.bodyCheckPower + s.stability) / 4 },
-    { label: t("Стойкость", "Беріктік",  "Carry"),   score: (s.carrySpeed + s.contestPower) / 2 },
-  ];
-}
-
-function paletteStyle(horse) {
-  const p = horse.palette;
-  return { "--coat": p.coat, "--dark": p.dark, "--muzzle": p.muzzle, "--mark": p.marking };
-}
 
 function recordRowsFor(record = {}, t) {
   return [
@@ -40,9 +17,9 @@ function recordRowsFor(record = {}, t) {
 
 function equipSlots(t) {
   return [
-    ["saddle",   "Ер"],
-    ["bridle",   "Жүген"],
-    ["blanket",  "Тоқым"],
+    ["saddle", t("Седло", "Ер", "Saddle", "Ээр")],
+    ["bridle", t("Узда", "Жүген", "Bridle", "Жүгөн")],
+    ["blanket", t("Попона", "Тоқым", "Blanket", "Токум")],
     ["legWraps", t("Бинты", "Байлау", "Leg wraps")],
   ];
 }
@@ -50,18 +27,14 @@ function equipSlots(t) {
 export function HorseStable({
   horseId,
   ownedHorses = [],
-  stableCapacity = 6,
   profile,
   onHorseChange,
   onHorseRename,
-  onHorseCreate,
   onHorseDelete,
   onEquipItem,
   onListEquipment,
   onListHorse,
   onEquipFromInventory,
-  onExpandStable,
-  stableSlotCost = 500,
   onGoToShop,
   onGoToMatch,
   onCardOpenChange,
@@ -71,16 +44,11 @@ export function HorseStable({
   const stableHorses = ownedHorses.length > 0 ? ownedHorses : [];
   const selectedOwnedHorse = stableHorses.find((h) => h.id === horseId) ?? stableHorses[0];
   const selectedHorse = horseTypeById(selectedOwnedHorse?.typeId);
-  const canAddMore = stableHorses.length < stableCapacity;
   const canDelete = stableHorses.length > 1;
 
   const [showCard, setShowCard] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(selectedOwnedHorse?.name ?? "");
-  const [creating, setCreating] = useState(false);
-  const [createTypeId, setCreateTypeId] = useState(DEFAULT_HORSE_TYPE_ID);
-  const [createCoatId, setCreateCoatId] = useState(horseTypeById(DEFAULT_HORSE_TYPE_ID).defaultCoatId);
-  const [createName, setCreateName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [equipPickerId, setEquipPickerId] = useState(null);
 
@@ -102,16 +70,6 @@ export function HorseStable({
     setEditing(false);
   }
 
-  function submitCreate(e) {
-    e.preventDefault();
-    const name = createName.trim() || horseTypeById(createTypeId).name;
-    onHorseCreate?.(createTypeId, name, createCoatId);
-    setCreating(false);
-    setCreateName("");
-    setCreateTypeId(DEFAULT_HORSE_TYPE_ID);
-    setCreateCoatId(horseTypeById(DEFAULT_HORSE_TYPE_ID).defaultCoatId);
-  }
-
   function handleDelete() {
     onHorseDelete?.(selectedOwnedHorse.id);
     setConfirmDelete(false);
@@ -125,7 +83,8 @@ export function HorseStable({
     const horse = selectedHorse;
     const owned = selectedOwnedHorse;
     const equipment = owned.equipment ?? {};
-    const statRows = statRowsFor(horse, t);
+    const statRows = horseRatings(horse, t);
+    const hasGear = Object.values(equipment).some(Boolean) || (profile?.inventory ?? []).length > 0;
     const xpPct = Math.round((owned.xp / 100) * 100);
     const recordRows = recordRowsFor(owned.record, t);
     const EQUIP_SLOTS = equipSlots(t);
@@ -147,7 +106,7 @@ export function HorseStable({
 
           {/* Gradient overlay with horse info */}
           <div className="horse-card-hero-overlay">
-            <div className="horse-card-breed">{horse.role} · {horse.name}</div>
+            <div className="horse-card-breed">{horse.name} · {horseRole(horse, t)}</div>
             <div className="horse-card-name-row">
               {editing ? (
                 <form className="horse-name-form" onSubmit={submitName} style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -165,7 +124,6 @@ export function HorseStable({
               ) : (
                 <>
                   <span className="horse-card-name">{owned.name}</span>
-                  <span className="horse-card-tier-badge">{t("Тир", "Тир", "Tier")} {horse.tier}</span>
                   <button type="button" className="horse-card-edit-btn" onClick={() => { setDraftName(owned.name); setEditing(true); }}>
                     <Pencil size={13} strokeWidth={2.4} />
                   </button>
@@ -173,7 +131,6 @@ export function HorseStable({
               )}
             </div>
             <div className="horse-card-traits">
-              <span>{horse.stable?.line ?? horse.name}</span>
               <span>{t("Связь", "Байланыс", "Bond")} {owned.bond ?? 0}/100</span>
             </div>
           </div>
@@ -184,46 +141,30 @@ export function HorseStable({
 
           {/* XP row */}
           <div className="horse-card-xp-row">
-            <span className="horse-card-xp-label">{t("Ур.", "Дең.", "Lv.")} {owned.level}</span>
+            <span className="horse-card-xp-label">{t("Уровень", "Деңгей", "Level", "Деңгээл")} {owned.level}</span>
             <span className="horse-card-xp-bar">
               <span className="horse-card-xp-fill" style={{ width: `${xpPct}%` }} />
             </span>
             <span className="horse-card-xp-val">{owned.xp} / 100</span>
           </div>
 
-          {/* Stats grid 2 columns */}
-          <div className="horse-card-stats">
-            {statRows.map((row) => {
-              const r = ratingFor(row.score);
-              return (
-                <div key={row.label} className="horse-card-stat-row">
-                  <span className="horse-card-stat-label">{row.label}</span>
-                  <span className="horse-card-stat-bar">
-                    <span className="horse-card-stat-fill" style={{ width: `${r}%` }} />
-                  </span>
-                  <span className="horse-card-stat-val">{r}</span>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Bottom panels */}
-          <div className="horse-card-panels">
-
-            {/* Статистика */}
-            <div className="horse-card-panel">
-              <div className="horse-card-panel-title">{t("Статистика", "Статистика", "Stats")}</div>
-              <div className="horse-card-panel-grid">
-                {recordRows.map(([label, value]) => (
-                  <div key={label} className="horse-card-panel-cell">
-                    <div className="horse-card-panel-cell-label">{label}</div>
-                    <div className="horse-card-panel-cell-val">{value}</div>
-                  </div>
-                ))}
+          <dl className="ratings">
+            {statRows.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd><i style={{ "--fill": `${row.value}%` }} />{row.value}</dd>
               </div>
-            </div>
+            ))}
+          </dl>
 
-            {/* Экипировка */}
+          <dl className="res-stats res-stats--four">
+            {recordRows.map(([label, value]) => (
+              <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+            ))}
+          </dl>
+
+          <div className="horse-card-panels">
+            {hasGear && (
             <div className="horse-card-panel">
               <div className="horse-card-panel-title">{t("Экипировка", "Жабдық", "Equipment")}</div>
               <div className="horse-card-panel-grid">
@@ -246,6 +187,7 @@ export function HorseStable({
                 })}
               </div>
             </div>
+            )}
           </div>
 
           {/* Inventory */}
@@ -283,7 +225,7 @@ export function HorseStable({
           {canDelete && (
             confirmDelete ? (
               <div className="horse-delete-confirm">
-                <span>{t("Удалить", "Жою", "Delete")} {owned.name}?</span>
+                <span>{t(`${owned.name} пропадёт, монеты не вернутся. Удалить?`, `${owned.name} жойылады, монета қайтарылмайды. Жою керек пе?`, `${owned.name} will be gone and coins are not returned. Delete?`, `${owned.name} жок болот, тыйын кайтарылбайт. Өчүрөсүңбү?`)}</span>
                 <button type="button" className="horse-delete-yes" onClick={handleDelete}>{t("Удалить", "Жою", "Delete")}</button>
                 <button type="button" onClick={() => setConfirmDelete(false)}>{t("Отмена", "Болдырмау", "Cancel")}</button>
               </div>
@@ -300,21 +242,10 @@ export function HorseStable({
 
         {/* Footer */}
         <div className="horse-card-footer">
-          <button
-            type="button"
-            className="horse-card-footer-btn secondary"
-            onClick={() => onListHorse?.(owned.id)}
-            disabled={!canDelete}
-          >
-            {t("Продать", "Сату", "Sell")}
-          </button>
-          <button
-            type="button"
-            className="horse-card-footer-btn primary"
-            onClick={() => { onHorseChange?.(owned.id); setShowCard(false); onGoToMatch?.(); }}
-          >
-            {t("Выбрать", "Таңдау", "Select")}
-          </button>
+          {canDelete && (
+            <button type="button" className="btn-line" onClick={() => onListHorse?.(owned.id)}>{t("Продать", "Сату", "Sell", "Сатуу")}</button>
+          )}
+          <button type="button" className="qm-play" onClick={() => { setShowCard(false); onGoToMatch?.(); }}>{t("Играть", "Ойнау", "Play", "Ойноо")}</button>
         </div>
       </div>
     );
@@ -324,137 +255,34 @@ export function HorseStable({
      1d — Stable list screen
   ─────────────────────────────────────────── */
   return (
-    <div className="st4-screen">
-
-      {/* List sub-header */}
-      <div className="st4-list-header">
-        <span className="st4-list-label">{t("ВАШИ ЛОШАДИ", "СІЗДІҢ АТТАРЫҢЫЗ", "YOUR HORSES")}</span>
-        <span className="st4-list-count">{stableHorses.length} / {stableCapacity}</span>
-      </div>
-
-      {/* Horse rows */}
-      <div className="st4-horse-list">
-        {stableHorses.map((ownedHorse, idx) => {
-          const horse = horseTypeById(ownedHorse.typeId);
-          const active = selectedOwnedHorse?.id === ownedHorse.id;
-          const xpPct = Math.round((ownedHorse.xp / 100) * 100);
-          const coat = coatPresetById(ownedHorse.coatId);
-          const num = String(idx + 1).padStart(2, "0");
-          return (
-            <div
-              key={ownedHorse.id}
-              className={`st4-horse-row${active ? " active" : ""}`}
-              onClick={() => { onHorseChange(ownedHorse.id); setShowCard(true); }}
-            >
-              <span className={`st4-row-num${active ? " active" : ""}`}>{num}</span>
-              <div
-                className="st4-row-thumb"
-                style={{ backgroundColor: coat.coat }}
-              >
-                {horse.thumb && (
-                  <div
-                    className="st4-row-thumb-photo"
-                    style={{ backgroundImage: `url(${horse.thumb})` }}
-                  />
-                )}
-                <div className="st4-row-thumb-grad" />
-              </div>
-              <div className="st4-row-info">
-                <div className="st4-row-name">{ownedHorse.name.toUpperCase()}</div>
-                <div className="st4-row-sub">{horse.name.toUpperCase()} · {horse.role.toUpperCase()}</div>
-                <div className="st4-row-xp"><span className="st4-row-xp-fill" style={{ width: `${xpPct}%` }} /></div>
-              </div>
-              <div className="st4-row-right">
-                {active && <span className="st4-row-saddle">{t("В СЕДЛЕ", "ЕРДЕ", "IN USE")}</span>}
-                <span className="st4-row-level">{t("УР.", "ДЕҢ.", "LV.")} {ownedHorse.level}</span>
-              </div>
-            </div>
-          );
-        })}
-
-        {/* Add horse */}
-        {creating ? (
-          <form className="horse-create-form" onSubmit={submitCreate}>
-            <div className="horse-type-picker">
-              {HORSE_TYPES.map((ht) => (
-                <button
-                  key={ht.id}
-                  type="button"
-                  className={createTypeId === ht.id ? "horse-type-choice active" : "horse-type-choice"}
-                  onClick={() => { setCreateTypeId(ht.id); setCreateCoatId(ht.defaultCoatId); }}
-                >
-                  <span style={{ fontFamily: "Oswald", fontWeight: 600 }}>{ht.name}</span>
-                  <small style={{ color: "rgba(214,178,110,.7)", fontSize: 11 }}>{ht.role}</small>
-                </button>
-              ))}
-            </div>
-            <div className="coat-picker">
-              {COAT_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className={createCoatId === preset.id ? "coat-swatch selected" : "coat-swatch"}
-                  style={{ background: preset.coat }}
-                  title={preset.label}
-                  aria-label={preset.label}
-                  onClick={() => setCreateCoatId(preset.id)}
-                />
-              ))}
-            </div>
-            <div className="horse-create-row">
-              <input
-                className="horse-create-input"
-                placeholder={horseTypeById(createTypeId).name}
-                maxLength={24}
-                value={createName}
-                onChange={(e) => setCreateName(e.target.value)}
-                aria-label={t("Имя новой лошади", "Жаңа жылқы аты", "New horse name")}
-                autoFocus
-              />
-              <button type="submit" aria-label={t("Создать лошадь", "Жылқы жасау", "Create horse")}><Check size={15} strokeWidth={2.7} /></button>
-              <button type="button" aria-label={t("Отмена", "Болдырмау", "Cancel")} onClick={() => { setCreating(false); setCreateName(""); }}>
-                <X size={15} strokeWidth={2.7} />
-              </button>
-            </div>
-          </form>
-        ) : canAddMore ? (
-          <button className="st4-add-horse" type="button" onClick={() => setCreating(true)}>
-            <span className="st4-add-plus">+</span>
-            <span>{t("КУПИТЬ ЛОШАДЬ", "ЖЫЛҚЫ САТЫП АЛУ", "BUY HORSE")}</span>
-          </button>
-        ) : (
+    <div className="stable-list">
+      {stableHorses.map((ownedHorse) => {
+        const horse = horseTypeById(ownedHorse.typeId);
+        const active = selectedOwnedHorse?.id === ownedHorse.id;
+        return (
           <button
-            className={`st4-add-horse${profile?.coins < stableSlotCost ? " locked" : ""}`}
+            key={ownedHorse.id}
             type="button"
-            onClick={onExpandStable}
-            disabled={!onExpandStable || profile?.coins < stableSlotCost}
+            className={`horse-row${active ? " active" : ""}`}
+            onClick={() => { onHorseChange(ownedHorse.id); setShowCard(true); }}
           >
-            <span className="st4-add-plus">⊕</span>
-            <span>{t("РАСШИРИТЬ КОНЮШНЮ", "ҚОРАНЫ КЕҢЕЙТУ", "EXPAND STABLE")} · {stableSlotCost} ⌾</span>
+            <HorseThumb typeId={ownedHorse.typeId} coatId={ownedHorse.coatId} />
+            <span className="horse-row-info">
+              <strong>{ownedHorse.name}</strong>
+              <span>{horse.name} · {horseRole(horse, t)}</span>
+              <span className="horse-row-xp">
+                <i style={{ "--fill": `${ownedHorse.xp}%` }} />
+                {t("уровень", "деңгей", "level", "деңгээл")} {ownedHorse.level}
+              </span>
+            </span>
+            {active && <em>{t("В седле", "Ерттеулі", "Saddled", "Токулган")}</em>}
           </button>
-        )}
+        );
+      })}
 
-        {/* Empty stalls */}
-        {!creating && canAddMore && Array.from({ length: Math.max(0, stableCapacity - stableHorses.length - 1) }).map((_, i) => {
-          const slotNum = String(stableHorses.length + 2 + i).padStart(2, "0");
-          return (
-            <div key={`empty-${i}`} className="st4-empty-slot">
-              <span>{slotNum} · {t("СВОБОДНО", "БОС", "FREE")}</span>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Footer */}
-      <div className="st4-footer">
-        <button type="button" className="st4-btn-match" onClick={onGoToMatch}>
-          <span>{t("К МАТЧУ", "МАТЧҚА", "TO MATCH")}</span>
-          <span>▶</span>
-        </button>
-        <button type="button" className="st4-btn-shop" onClick={onGoToShop}>
-          {t("МАГАЗИН", "ДҮКЕН", "SHOP")}
-        </button>
-      </div>
+      <button className="btn-line" type="button" onClick={onGoToShop}>
+        {t("Купить нового коня", "Жаңа ат сатып алу", "Buy a new horse", "Жаңы ат сатып алуу")}
+      </button>
     </div>
   );
 }

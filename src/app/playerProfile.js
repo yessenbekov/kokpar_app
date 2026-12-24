@@ -11,6 +11,10 @@ const DEFAULT_OWNED_HORSES = [
   })
 ];
 
+// Profiles saved before the kazan became the default all hold "circle", chosen or not.
+// Without this mark the saved goal is ignored once and the default is used.
+export const GOAL_PREFERENCE_REV = 2;
+
 export const DEFAULT_PLAYER_PROFILE = {
   riderName: "Шабандоз",
   level: 1,
@@ -26,15 +30,17 @@ export const DEFAULT_PLAYER_PROFILE = {
   onboardingDone: false,
   matchPreferences: {
     modeId: DEFAULT_MODE_ID,
-    goalType: "circle",
+    goalType: "kazan",
+    goalRev: GOAL_PREFERENCE_REV,
     teamSize: 3,
     matchMinutes: 2,
     teamSide: "blue",
     lang: "ru",
     sfxVol: 78,
     musicVol: 42,
+    menuSound: true,
     vibration: true,
-    cameraMode: "back",
+    cameraMode: "broadcast",
     leftHand: false,
     hints: true,
     joystickSensitivity: 50
@@ -130,20 +136,26 @@ function sanitizeOwnedHorses(value, legacyOwnedHorseTypes) {
 
 function sanitizeMatchPreferences(value = {}) {
   const mode = gameModeById(value.modeId);
+  const savedGoal = value.goalRev === GOAL_PREFERENCE_REV && ["circle", "kazan"].includes(value.goalType) ? value.goalType : null;
   function clampVol(v, def) { const n = Number(v); return Number.isFinite(n) ? Math.round(Math.min(100, Math.max(0, n))) : def; }
 
   return {
     modeId: mode.id,
-    goalType: mode.goalLocked ? mode.defaultGoalType : value.goalType === "kazan" ? "kazan" : mode.defaultGoalType,
+    goalType: mode.goalLocked ? mode.defaultGoalType : savedGoal ?? mode.defaultGoalType,
+    goalRev: GOAL_PREFERENCE_REV,
     teamSize: [1, 3, 4, 5].includes(Number(value.teamSize)) ? Number(value.teamSize) : 3,
     matchMinutes: [2, 3, 5].includes(Number(value.matchMinutes)) ? Number(value.matchMinutes) : 2,
     teamSide: value.teamSide === "red" ? "red" : "blue",
     difficulty: ["easy", "normal", "hard", "imba"].includes(value.difficulty) ? value.difficulty : "normal",
-    lang: ["ru", "kz", "en"].includes(value.lang) ? value.lang : "ru",
+    venue: value.venue === "steppe" ? "steppe" : "stadium",
+    lightPreset: value.lightPreset === "midday" ? "midday" : "golden",
+    lang: ["ru", "kz", "en", "ky"].includes(value.lang) ? value.lang : "ru",
     sfxVol: clampVol(value.sfxVol, 78),
     musicVol: clampVol(value.musicVol, 42),
+    menuSound: value.menuSound !== false,
     vibration: value.vibration !== false,
-    cameraMode: value.cameraMode === "tv" ? "tv" : "back",
+    // The old "tv" and "back" values never reached the game: everyone saw the TV camera
+    cameraMode: ["wide", "chase", "overhead"].includes(value.cameraMode) ? value.cameraMode : "broadcast",
     leftHand: value.leftHand === true,
     hints: value.hints !== false,
     joystickSensitivity: clampVol(value.joystickSensitivity, 50)

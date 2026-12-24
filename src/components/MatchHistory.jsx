@@ -1,59 +1,54 @@
-import { useState } from "react";
-import { ChevronDown, ChevronUp, History } from "lucide-react";
 import { matchHistoryStore } from "../app/matchHistoryStore.js";
 
-function goalLabel(t, goalType) {
-  return goalType === "kazan" ? t("Казан", "Қазан", "Kazan") : t("Круг", "Шеңбер", "Circle");
-}
-
-function modeLabel(t, modeId) {
-  if (modeId === "online_room") return t("Онлайн", "Онлайн", "Online");
-  return t("Классика", "Классика", "Classic");
-}
-
 function relativeTime(t, isoString) {
-  const diff = Date.now() - new Date(isoString).getTime();
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return t("только что", "жаңа ғана", "just now");
-  if (minutes < 60) return `${minutes} ${t("мин", "мин", "min")}`;
+  const minutes = Math.floor((Date.now() - new Date(isoString).getTime()) / 60000);
+  if (minutes < 1) return t("только что", "жаңа ғана", "just now", "азыр эле");
+  if (minutes < 60) return `${minutes} ${t("мин назад", "мин бұрын", "min ago", "мүн мурун")}`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} ${t("ч", "сағ", "h")}`;
-  const days = Math.floor(hours / 24);
-  return `${days} ${t("дн", "күн", "d")}`;
+  if (hours < 24) return `${hours} ${t("ч назад", "сағ бұрын", "h ago", "саат мурун")}`;
+  return `${Math.floor(hours / 24)} ${t("дн назад", "күн бұрын", "d ago", "күн мурун")}`;
 }
 
-export function MatchHistory({ t: _t }) {
-  const t = _t ?? ((ru) => ru);
-  const [open, setOpen] = useState(false);
+export function MatchHistory({ t, onPlay }) {
+  const history = matchHistoryStore.read().slice(0, 30);
 
-  const history = matchHistoryStore.read().slice(0, 20);
-  if (history.length === 0) return null;
+  if (history.length === 0) {
+    return (
+      <div className="empty">
+        <strong>{t("Матчей пока нет", "Әзірге матч жоқ", "No matches yet", "Азырынча матч жок")}</strong>
+        <span>{t("Сыграй первый, и результат появится здесь.", "Біріншісін ойна, нәтижесі осында шығады.", "Play your first one and the result shows up here.", "Биринчисин ойно, жыйынтыгы ушул жерде чыгат.")}</span>
+        <button type="button" className="qm-play" onClick={onPlay}>{t("Играть", "Ойнау", "Play", "Ойноо")}</button>
+      </div>
+    );
+  }
+
+  const wins = history.filter((entry) => entry.won).length;
 
   return (
-    <div className="match-history">
-      <button className="history-toggle" type="button" onClick={() => setOpen((o) => !o)}>
-        <History size={15} strokeWidth={2.4} />
-        <span>{t("История", "Тарих", "History")}</span>
-        <small className="history-count">{history.length}</small>
-        {open ? <ChevronUp size={13} strokeWidth={2.5} /> : <ChevronDown size={13} strokeWidth={2.5} />}
-      </button>
-
-      {open && (
-        <ul className="history-list" aria-label={t("История матчей", "Матч тарихы", "Match history")}>
-          {history.map((entry) => (
-            <li key={entry.id} className={`history-entry ${entry.won ? "win" : "loss"}`}>
-              <span className="history-badge">{entry.won ? t("В", "Ж", "W") : t("П", "Ж", "L")}</span>
-              <span className="history-score">{entry.scoreBlue}:{entry.scoreRed}</span>
-              <span className="history-info">
-                <span>{entry.horseName}</span>
-                <small>{modeLabel(t, entry.modeId)} · {goalLabel(t, entry.goalType)} · {entry.teamSize}v{entry.teamSize}</small>
-              </span>
-              <span className="history-xp">+{entry.xpGain} XP</span>
-              <span className="history-time">{relativeTime(t, entry.playedAt)}</span>
+    <>
+      <p className="screen-note">{t("Победы", "Жеңіс", "Wins", "Жеңиш")}: {wins} {t("из", "/", "of", "/")} {history.length}</p>
+      <ul className="hist">
+        {history.map((entry) => {
+          const result = entry.won ? "win" : entry.scoreBlue === entry.scoreRed ? "draw" : "loss";
+          const label = {
+            win: t("Победа", "Жеңіс", "Win", "Жеңиш"),
+            draw: t("Ничья", "Тең", "Draw", "Тең"),
+            loss: t("Поражение", "Жеңіліс", "Loss", "Жеңилүү")
+          }[result];
+          return (
+            <li key={entry.id} className={result}>
+              <b>{entry.scoreBlue}:{entry.scoreRed}</b>
+              <div>
+                <strong>{label}</strong>
+                <span>
+                  {entry.teamSize}×{entry.teamSize} · {entry.goalType === "kazan" ? t("казан", "қазан", "kazan", "казан") : t("круг", "шеңбер", "circle", "тегерек")} · {entry.horseName}
+                </span>
+              </div>
+              <time dateTime={entry.playedAt}>{relativeTime(t, entry.playedAt)}</time>
             </li>
-          ))}
-        </ul>
-      )}
-    </div>
+          );
+        })}
+      </ul>
+    </>
   );
 }

@@ -1,33 +1,28 @@
-// Арена v2 — Көкпар. Drop-in модуль: копировать в src/game/arenaV2.js БЕЗ изменений.
-// Единственная точка входа: createArenaV2(scene, renderer, { preset, isMobile }).
+// Арены: степь и крытый стадион (arenaStadium.js). Точка входа: createArenaV2(scene, renderer, { venue, preset, isMobile }).
 import * as THREE from "three";
 import { COLORS, GOAL_RADIUS, WORLD } from "./constants.js";
+import { canvasTexture, createBillboard, createCrowd, createGroundSponsor, sponsorTexture } from "./arenaKit.js";
+import { SPONSORS } from "../app/sponsors.js";
+import { createStadium } from "./arenaStadium.js";
 
 const W = WORLD.width, H = WORLD.height;
 export const GOAL_X = W / 2 - 18;
 export const FENCE_X = W / 2 + 14;
-export const SOUTH_Z = -H / 2 - 5.2;
+export const SOUTH_Z = -H / 2 - 14; // riders may leave the field by 10 m, and nobody should ride behind the boards
 export const NORTH_Z = H / 2 + 21;
 const GOLD = "#f0c347";
 
 // Цвета в sRGB-hex. НЕ вызывать convertSRGBToLinear — three.js делает это сам (ColorManagement).
 export const LIGHT_PRESETS = {
-  golden: { skyTop: "#5f8fc4", skyHorizon: "#e8c08c", sunColor: "#ffc978", sunIntensity: 3.6, sunPos: [-150, 70, -70], hemiSky: "#ffe2b0", hemiGround: "#8c8a5a", hemiIntensity: 1.4, fogColor: "#e8c08c", fogNear: 260, fogFar: 680, exposure: 1.0, mountain: "#9a8aa0" },
-  noon:   { skyTop: "#3f7fd0", skyHorizon: "#cfe0ec", sunColor: "#fff4dc", sunIntensity: 3.4, sunPos: [-70, 160, -50], hemiSky: "#e8f0ff", hemiGround: "#9a9a62", hemiIntensity: 1.6, fogColor: "#d6e0e4", fogNear: 260, fogFar: 680, exposure: 0.95, mountain: "#7d8aa8" },
+  golden: { skyTop: "#1f6fc4", skyHorizon: "#f2dcb8", sunColor: "#ffc978", sunIntensity: 3.6, sunPos: [-150, 70, -70], hemiSky: "#ffe2b0", hemiGround: "#8c8a5a", hemiIntensity: 1.4, fogColor: "#e6cda6", fogNear: 280, fogFar: 950, exposure: 1.0, mountain: "#9a8aa0" },
+  noon:   { skyTop: "#2468c8", skyHorizon: "#cfe4f4", sunColor: "#fff4dc", sunIntensity: 3.4, sunPos: [-70, 160, -50], hemiSky: "#e8f0ff", hemiGround: "#9a9a62", hemiIntensity: 1.6, fogColor: "#d6e0e4", fogNear: 280, fogFar: 950, exposure: 0.95, mountain: "#7d8aa8" },
+  stadium: { skyTop: "#dfe9ff", skyHorizon: "#39455c", sunColor: "#fff3e0", sunIntensity: 2.7, sunPos: [-45, 170, -60], hemiSky: "#dbe6ff", hemiGround: "#6b5a44", hemiIntensity: 1.7, fogColor: "#101725", fogNear: 150, fogFar: 520, exposure: 1.0 },
 };
 
 let seed = 7;
 const srand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const sr = (a, b) => a + srand() * (b - a);
 
-function canvasTexture(w, h, draw, repeat) {
-  const c = document.createElement("canvas"); c.width = w; c.height = h;
-  draw(c.getContext("2d"), w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); }
-  return t;
-}
 function blotches(ctx, w, h, n, colors, rMin, rMax, aMin, aMax) {
   for (let i = 0; i < n; i++) {
     ctx.globalAlpha = sr(aMin, aMax); ctx.fillStyle = colors[i % colors.length];
@@ -49,11 +44,42 @@ const M = MATERIALS;
 
 /* ---------------- sky + light ---------------- */
 export function createArenaSky(scene) {
-  const uniforms = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3() }, sunCol: { value: new THREE.Color() } };
+  const uniforms = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3() }, sunCol: { value: new THREE.Color() }, ground: { value: new THREE.Color("#8f7443") }, envPass: { value: 0 }, time: { value: 0 } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms,
     vertexShader: "varying vec3 vP;void main(){vP=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader: "uniform vec3 top,horizon,sunDir,sunCol;varying vec3 vP;void main(){float h=clamp(vP.y,0.,1.);vec3 c=mix(horizon,top,pow(h,.55));float s=max(dot(vP,normalize(sunDir)),0.);c+=sunCol*(pow(s,600.)*1.2+pow(s,24.)*.18);if(vP.y<0.)c=horizon;gl_FragColor=vec4(min(c,vec3(1.)),1.);\n#include <colorspace_fragment>\n}"
+    fragmentShader: `
+      uniform vec3 top, horizon, sunDir, sunCol, ground;
+      uniform float envPass, time;
+      varying vec3 vP;
+      float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float v = 0., a = .5;
+        for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.; a *= .5; }
+        return v;
+      }
+      void main() {
+        vec3 dir = normalize(vP), sun = normalize(sunDir);
+        float h = clamp(dir.y, 0., 1.), s = max(dot(dir, sun), 0.);
+        vec3 c = mix(horizon, top, pow(h, .42));
+        if (h > .015) {
+          vec2 uv = dir.xz / (h + .16) * 1.5 + time * .004;
+          float n = fbm(uv);
+          float cover = smoothstep(.46, .74, n) * smoothstep(.015, .16, h);
+          float lit = clamp((n - fbm(uv + sun.xz * .22)) * 2.6 + .62, 0., 1.);
+          vec3 cloud = mix(mix(top, horizon, .7) * .82, mix(vec3(1.), sunCol, .3) * 1.25, lit);
+          c = mix(c, cloud, cover * .88);
+        }
+        c += sunCol * (pow(s, 900.) * 2.2 + pow(s, 24.) * .22 + pow(s, 5.) * .08);
+        if (dir.y < 0.) c = mix(horizon, ground, envPass * smoothstep(0., -.12, dir.y));
+        gl_FragColor = vec4(c, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
   }));
   sky.name = "sky"; sky.frustumCulled = false; sky.renderOrder = -1;
   scene.add(sky);
@@ -72,8 +98,36 @@ export function createArenaLights(scene, { isMobile = false } = {}) {
 }
 
 /* ---------------- ground ---------------- */
-export function createArenaGround(scene) {
-  seed = 7;
+// Fine grain in world space: hides the blur of large ground textures up close and their tiling far away
+let grainTex = null;
+function addGroundGrain(material, strength, bumpRepeat) {
+  grainTex ??= canvasTexture(256, 256, (c, w, h) => {
+    const img = c.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { const v = 128 + (srand() - .5) * 150; img.data.set([v, v, v, 255], i * 4); }
+    c.putImageData(img, 0, 0);
+    c.globalAlpha = .5;
+    for (let i = 0; i < 260; i++) { c.fillStyle = srand() > .5 ? "#c4c4c4" : "#404040"; c.beginPath(); c.arc(sr(0, w), sr(0, h), sr(.8, 3.2), 0, 7); c.fill(); }
+  }, 1);
+  grainTex.colorSpace = THREE.NoColorSpace;
+  if (bumpRepeat) {
+    material.bumpMap = grainTex.clone(); material.bumpMap.repeat.set(...bumpRepeat); material.bumpScale = 1.6;
+  }
+  material.onBeforeCompile = shader => {
+    shader.uniforms.grainMap = { value: grainTex };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vGroundPos;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGroundPos = (modelMatrix * vec4(transformed, 1.)).xz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vGroundPos;\nuniform sampler2D grainMap;")
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        float grain = texture2D(grainMap, vGroundPos * .16).g * .6 + texture2D(grainMap, vGroundPos.yx * .043).g * .4;
+        float patches = texture2D(grainMap, vGroundPos * .0021).g;
+        diffuseColor.rgb *= 1. + ((grain - .5) * 1.4 + (patches - .5) * .5) * ${strength.toFixed(2)};`);
+  };
+  material.customProgramCacheKey = () => `ground-grain-${strength}`;
+}
+
+function createSteppe(scene) {
   const grassTex = canvasTexture(512, 512, (c, w, h) => {
     c.fillStyle = "#a59c58"; c.fillRect(0, 0, w, h);
     blotches(c, w, h, 900, ["#8f8a48", "#b8ad66", "#9a9a52", "#c2b070"], 3, 26, .15, .4);
@@ -81,7 +135,13 @@ export function createArenaGround(scene) {
     for (let i = 0; i < 1400; i++) { const x = sr(0, w), y = sr(0, h); c.beginPath(); c.moveTo(x, y); c.lineTo(x + sr(-2, 2), y - sr(3, 7)); c.stroke(); }
   }, 60);
   const steppe = new THREE.Mesh(new THREE.CircleGeometry(900, 64), new THREE.MeshStandardMaterial({ name: "steppe", map: grassTex, roughness: 1 }));
+  addGroundGrain(steppe.material, .5);
   steppe.rotation.x = -Math.PI / 2; steppe.receiveShadow = true; steppe.name = "steppe"; scene.add(steppe);
+}
+
+export function createArenaGround(scene, { isMobile = false, indoor = false } = {}) {
+  seed = 7;
+  if (!indoor) createSteppe(scene);
 
   const apronW = FENCE_X * 2 + 6, apronD = NORTH_Z - SOUTH_Z + 6;
   const apronTex = canvasTexture(1024, Math.round(1024 * apronD / apronW), (c, w, h) => {
@@ -89,6 +149,7 @@ export function createArenaGround(scene) {
     blotches(c, w, h, 1600, ["#a77d48", "#c9a068", "#9c7444"], 4, 40, .08, .22);
   });
   const apron = new THREE.Mesh(new THREE.PlaneGeometry(apronW, apronD), new THREE.MeshStandardMaterial({ name: "apron", map: apronTex, roughness: 1 }));
+  addGroundGrain(apron.material, .5, isMobile ? null : [36, 26]);
   apron.rotation.x = -Math.PI / 2; apron.position.set(0, 0.02, (SOUTH_Z + NORTH_Z) / 2); apron.receiveShadow = true; apron.name = "apron"; scene.add(apron);
 
   const FW = 2048, FH = Math.round(2048 * H / W), S = FW / W;
@@ -142,18 +203,64 @@ export function createArenaGround(scene) {
     c.fillStyle = e; c.fillRect(0, 0, w, h);
   });
   const field = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ name: "field", map: fieldTex, roughness: .96 }));
+  addGroundGrain(field.material, .42, isMobile ? null : [30, 20]);
   field.rotation.x = -Math.PI / 2; field.position.y = 0.04; field.receiveShadow = true; field.name = "field"; scene.add(field);
 
+  // Sponsors on the sand outside the lines, where the TV camera looks from
+  for (const [i, [x, z, w]] of [[0, 56, 46], [-52, 56, 34], [52, 56, 34]].slice(0, SPONSORS.length).entries()) {
+    const name = createGroundSponsor(SPONSORS[i], w, w / 7);
+    name.position.x = x; name.position.z = z; scene.add(name);
+  }
+
+  return indoor ? null : createGrass(scene, { isMobile });
+}
+
+/* ---------------- grass ---------------- */
+function createGrass(scene, { isMobile }) {
   seed = 11;
-  const n = 900, tm = new THREE.InstancedMesh(new THREE.ConeGeometry(.22, 1, 5), new THREE.MeshStandardMaterial({ name: "tuft", color: "#7c8a46", roughness: 1 }), n);
-  const m = new THREE.Matrix4();
+  const pos = [], tip = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * 6.283 + sr(-.4, .4), r = sr(.05, .32), lean = sr(.15, .5), hh = sr(.6, 1), wd = .07;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r, sx = -Math.sin(a) * wd, sz = Math.cos(a) * wd;
+    pos.push(x - sx, 0, z - sz, x + sx, 0, z + sz, x + Math.cos(a) * lean, hh, z + Math.sin(a) * lean);
+    tip.push(0, 0, 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(tip.flatMap(() => [0, 1, 0]), 3));
+  geo.setAttribute("tip", new THREE.Float32BufferAttribute(tip, 1));
+  const time = { value: 0 };
+  const mat = new THREE.MeshStandardMaterial({ name: "tuft", roughness: 1, side: THREE.DoubleSide });
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.grassTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float tip;\nuniform float grassTime;\nvarying float vTip;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vTip = tip;
+        vec2 root = instanceMatrix[3].xz;
+        transformed.x += tip * (sin(grassTime * 1.7 + root.x * .09 + root.y * .05) * .16 + sin(grassTime * 4.3 + root.x) * .05);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vTip;")
+      // Upward normals on both faces, so blades are lit like the ground they grow from
+      .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);")
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= mix(.62, 1.18, vTip);");
+  };
+  const n = isMobile ? 1800 : 7000, grass = new THREE.InstancedMesh(geo, mat, n);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), color = new THREE.Color();
+  const palette = ["#8f8a48", "#a39a55", "#7c8a46", "#b8a660"];
+  let cx = 0, cz = 0;
   for (let i = 0; i < n; i++) {
     let x, z;
-    do { x = sr(-200, 200); z = sr(-150, 160); }
-    while (Math.abs(x) < FENCE_X + 1 && z > SOUTH_Z - 1 && z < NORTH_Z + 1 || Math.abs(z - (NORTH_Z + 7)) < 6 && Math.abs(x) < 62 || Math.abs(z - (SOUTH_Z - 7)) < 6 && Math.abs(x) < 62);
-    const s = sr(.6, 1.5); m.compose(new THREE.Vector3(x, .5 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s)); tm.setMatrixAt(i, m);
+    do {
+      if (i % 6 === 0 || srand() < .2) { cx = sr(-190, 190); cz = sr(-150, 150); }
+      x = cx + sr(-3, 3); z = cz + sr(-3, 3);
+    } while (Math.abs(x) < FENCE_X + 1.5 && z > SOUTH_Z - 1.5 && z < NORTH_Z + 1.5 || Math.abs(z - (NORTH_Z + 7)) < 6.5 && Math.abs(x) < 62 || Math.abs(z - (SOUTH_Z - 7)) < 6.5 && Math.abs(x) < 62);
+    const s = sr(.6, 1.5);
+    m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, sr(0, 6.283)), new THREE.Vector3(s, s * sr(.7, 1.1), s)); grass.setMatrixAt(i, m);
+    grass.setColorAt(i, color.set(palette[Math.floor(srand() * palette.length)]).multiplyScalar(sr(.85, 1.15)));
   }
-  tm.castShadow = true; tm.name = "tufts"; scene.add(tm);
+  grass.name = "tufts"; grass.receiveShadow = true; scene.add(grass);
+  return t => { time.value = t; };
 }
 
 /* ---------------- fence ---------------- */
@@ -180,37 +287,34 @@ export function createArenaFence(scene) {
 }
 
 /* ---------------- ad boards ---------------- */
-function boardTex(segs) {
-  return canvasTexture(2048, 128, (c, w, h) => {
-    const tot = segs.reduce((s, x) => s + x[3], 0); let x = 0;
-    for (const [label, bg, fg, flex] of segs) {
-      const sw = Math.round(flex / tot * w);
-      c.fillStyle = bg; c.fillRect(x, 0, sw, h);
-      const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "rgba(255,255,255,.18)"); g.addColorStop(.5, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.28)");
-      c.fillStyle = g; c.fillRect(x, 0, sw, h);
-      c.fillStyle = fg; c.font = "900 64px Arial"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(label, x + sw / 2, h / 2 + 4);
-      if (x) { c.fillStyle = "rgba(255,255,255,.5)"; c.fillRect(x, 0, 3, h); }
-      x += sw;
-    }
-    c.fillStyle = GOLD; c.fillRect(0, 0, w, 5); c.fillRect(0, h - 5, w, 5);
-  });
-}
+const BOARD_H = 2.8;
 export function createAdBoards(scene) {
-  const SP = { qt: ["QAZAQ TELECOM", "#1668b8", "#fff", 1.5], bg: ["BAIGE", "#f6f4ee", "#1a1008", 1], tl: ["TULPAR", "#c02020", "#fff8ec", 1], ad: ["ALTYN DALA", "#0f8a4c", "#fff", 1.1], ko: ["KOKPAR.ONLINE", "#1a1005", GOLD, 1.3] };
   const boards = new THREE.Group(); boards.name = "adBoards";
-  for (const b of [
-    { segs: [SP.qt, SP.bg, SP.ko, SP.tl, SP.ad], len: FENCE_X * 2 - 6, pos: [0, SOUTH_Z + 1.2], ry: 0 },
-    { segs: [SP.qt, SP.ko, SP.ad], len: H * .9, pos: [-FENCE_X + 1.2, 0], ry: Math.PI / 2 },
-    { segs: [SP.tl, SP.ko, SP.bg], len: H * .9, pos: [FENCE_X - 1.2, 0], ry: -Math.PI / 2 },
+  const faces = SPONSORS.map(sponsor => {
+    const map = sponsorTexture(sponsor, 1024, 128);
+    return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: "#ffffff", emissiveIntensity: .14, roughness: .55 });
+  });
+  for (const { first, len, pos, ry } of [
+    { first: 0, len: FENCE_X * 2 - 6, pos: [0, SOUTH_Z + 1.2], ry: 0 },
+    { first: 2, len: H, pos: [-FENCE_X + 1.2, 0], ry: Math.PI / 2 },
+    { first: 3, len: H, pos: [FENCE_X - 1.2, 0], ry: -Math.PI / 2 },
   ]) {
-    const g = new THREE.Group(); g.position.set(b.pos[0], .95, b.pos[1]); g.rotation.y = b.ry;
-    const tilt = new THREE.Group(); tilt.rotation.x = -.16; g.add(tilt);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(b.len + .2, 1.5, .14), M.woodDark); back.position.z = -.08; back.castShadow = true; tilt.add(back);
-    const map = boardTex(b.segs);
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(b.len, 1.4), new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: "#ffffff", emissiveIntensity: .12, roughness: .55 }));
-    face.position.z = .001; tilt.add(face);
+    const g = new THREE.Group(); g.position.set(pos[0], BOARD_H / 2 + .2, pos[1]); g.rotation.y = ry;
+    const tilt = new THREE.Group(); tilt.rotation.x = -.12; g.add(tilt);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(len + .3, BOARD_H + .2, .14), M.woodDark); back.position.z = -.08; back.castShadow = true; tilt.add(back);
+    const n = Math.round(len / (BOARD_H * 8)), w = len / n;
+    for (let i = 0; i < n; i++) {
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w - .12, BOARD_H), faces[(first + i) % faces.length]);
+      face.position.set((i + .5) * w - len / 2, 0, .001); tilt.add(face);
+    }
     boards.add(g);
   }
+  // Billboards behind the fence: at both ends of the far stand and along the sides
+  [[-74, SOUTH_Z - 6, .32], [74, SOUTH_Z - 6, -.32], [-FENCE_X - 6, -16, Math.PI / 2], [-FENCE_X - 6, 18, Math.PI / 2], [FENCE_X + 6, -16, -Math.PI / 2], [FENCE_X + 6, 18, -Math.PI / 2]].forEach(([x, z, ry], i) => {
+    const b = createBillboard(SPONSORS[(i + 1) % SPONSORS.length]); b.position.set(x, 7.6, z); b.rotation.y = ry;
+    for (const px of [-8, 8]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(.22, .26, 7.6, 8), M.woodDark); post.position.set(px, -3.9, -.3); post.castShadow = true; b.add(post); }
+    boards.add(b);
+  });
   scene.add(boards);
 }
 
@@ -229,8 +333,7 @@ export function createStands(scene, { isMobile = false } = {}) {
   const awningTex = canvasTexture(512, 64, (c, w, h) => { for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? "#efe4cc" : "#b8442f"; c.fillRect(i * 32, 0, 32, h); } });
   awningTex.wrapS = THREE.RepeatWrapping; awningTex.repeat.set(5, 1);
   const kzFlag = kzFlagTexture();
-  const crowdCols = ["#26384a", "#7d3029", "#ded1a8", "#2e5f62", "#b9852f", "#5a3a6a", "#e9e0cc", "#176d9f", "#bb3c31", "#3f5f2a"].map(c => new THREE.Color(c));
-  const skinCols = ["#c99a6e", "#a8774f", "#e0b48a", "#8d6040"].map(c => new THREE.Color(c));
+  const crowds = [];
   const per = isMobile ? 90 : 132;
   for (const [zEdge, dir] of [[NORTH_Z + 3, 1], [SOUTH_Z - 3, -1]]) {
     const g = new THREE.Group(); g.name = dir > 0 ? "standNorth" : "standSouth";
@@ -241,20 +344,13 @@ export function createStands(scene, { isMobile = false } = {}) {
     }
     const back = new THREE.Mesh(new THREE.BoxGeometry(L, rise * rows + 2.6, .4), M.standWood);
     back.position.set(0, (rise * rows + 2.6) / 2, zEdge + dir * (rows * step + .2)); back.castShadow = true; g.add(back);
-    const count = per * rows;
-    const bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(.55, .8, .4), new THREE.MeshStandardMaterial({ roughness: .95 }), count);
-    const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(.2, 8, 6), new THREE.MeshStandardMaterial({ roughness: .9 }), count);
-    bodies.name = "crowd"; heads.name = "crowdHeads"; bodies.castShadow = true;
-    const m = new THREE.Matrix4(); let k = 0;
+    const spots = [];
     for (let r = 0; r < rows; r++) for (let i = 0; i < per; i++) {
-      if (srand() < .1) { m.makeScale(0, 0, 0); bodies.setMatrixAt(k, m); heads.setMatrixAt(k, m); bodies.setColorAt(k, crowdCols[0]); heads.setColorAt(k, skinCols[0]); k++; continue; }
-      const x = -L / 2 + 1 + i * (L - 2) / per + sr(-.15, .15), y = rise * (r + 1), z = zEdge + dir * (r * step + step * .55);
-      const hh = sr(.9, 1.1);
-      m.compose(new THREE.Vector3(x, y + .4 * hh, z), new THREE.Quaternion(), new THREE.Vector3(1, hh, 1)); bodies.setMatrixAt(k, m);
-      m.makeTranslation(x, y + .8 * hh + .2, z); heads.setMatrixAt(k, m);
-      bodies.setColorAt(k, crowdCols[Math.floor(srand() * crowdCols.length)]); heads.setColorAt(k, skinCols[Math.floor(srand() * skinCols.length)]); k++;
+      if (srand() < .1) continue;
+      spots.push({ x: -L / 2 + 1 + i * (L - 2) / per + sr(-.15, .15), y: rise * (r + 1), z: zEdge + dir * (r * step + step * .55) });
     }
-    g.add(bodies, heads);
+    const crowd = createCrowd(spots, { castShadow: true });
+    g.add(crowd.group); crowds.push(crowd);
     const depth = rows * step + 1.4, topY = rise * rows + 5.2;
     const roof = new THREE.Mesh(new THREE.PlaneGeometry(L + 4, depth + 1.5), new THREE.MeshStandardMaterial({ name: "awning", map: awningTex, roughness: .9, side: THREE.DoubleSide }));
     roof.rotation.x = -Math.PI / 2 + dir * -.14; roof.position.set(0, topY - .5, zEdge + dir * depth / 2); roof.castShadow = true; g.add(roof);
@@ -273,10 +369,11 @@ export function createStands(scene, { isMobile = false } = {}) {
     }
     scene.add(g);
   }
+  return (t, excitement) => crowds.forEach(crowd => crowd.update(t, excitement));
 }
 
 /* ---------------- scoreboard (drop-in replacement for createStadiumScoreboardMesh) ---------------- */
-export function createScoreboardV2(scene) {
+export function createScoreboardV2(scene, hung = null) {
   const c = document.createElement("canvas"); c.width = 1024; c.height = 384;
   const ctx = c.getContext("2d");
   const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
@@ -294,10 +391,12 @@ export function createScoreboardV2(scene) {
   }
   update({});
   const group = new THREE.Group(); group.name = "scoreboard";
-  const fr = new THREE.Mesh(new THREE.BoxGeometry(27, 10, .6), M.woodDark); fr.castShadow = true; group.add(fr);
+  const fr = new THREE.Mesh(new THREE.BoxGeometry(27, 10, .6), M.woodDark); group.add(fr);
   const sc = new THREE.Mesh(new THREE.PlaneGeometry(25.2, 8.4), new THREE.MeshBasicMaterial({ map: texture })); sc.position.z = .31; group.add(sc);
-  for (const x of [-9.5, 9.5]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.6, 13, .6), M.woodDark); l.position.set(x, -11, 0); l.castShadow = true; group.add(l); }
-  group.position.set(0, 17.5, NORTH_Z + 18); group.rotation.y = Math.PI; scene.add(group);
+  // On the far side, where the TV camera looks. In the stadium it hangs, in the steppe it stands
+  if (!hung) for (const x of [-9.5, 9.5]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.6, 13, .6), M.woodDark); l.position.set(x, -11, 0); group.add(l); }
+  if (hung) group.position.set(hung.x, hung.y, hung.z); else group.position.set(0, 17.5, SOUTH_Z - 16);
+  scene.add(group);
   return { group, update };
 }
 
@@ -313,17 +412,44 @@ export function createYurts(scene) {
     g.position.set(x, 0, z); g.rotation.y = ry; g.scale.setScalar(s); scene.add(g);
   }
 }
-export function createMountains(scene) {
-  const mtn = new THREE.MeshStandardMaterial({ name: "mountain", color: "#9a8aa0", roughness: 1, flatShading: true });
-  const snow = new THREE.MeshStandardMaterial({ name: "snow", color: "#f4efe6", roughness: .9, flatShading: true });
-  const hills = new THREE.MeshStandardMaterial({ name: "hills", color: "#a29c5e", roughness: 1 });
-  seed = 42;
-  for (let i = 0; i < 46; i++) {
-    const a = -Math.PI * .95 + (i / 46) * Math.PI * 1.9 + sr(-.04, .04) - Math.PI / 2;
-    const r = sr(380, 470), h = sr(55, 125) * (1 - Math.abs(Math.sin(a)) * .15), rad = sr(55, 95);
-    const m = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 7, 1), mtn); m.position.set(Math.cos(a) * r, h / 2 - 4, Math.sin(a) * r); m.rotation.y = sr(0, 3); m.name = "mountain"; scene.add(m);
-    if (h > 80) { const sc = new THREE.Mesh(new THREE.ConeGeometry(rad * .3, h * .3, 7, 1), snow); sc.position.set(m.position.x, h - 4 - h * .15 + .2, m.position.z); sc.rotation.y = m.rotation.y; scene.add(sc); }
+// One continuous ring of ridges with a snow line, instead of separate cones
+function createRidge(material) {
+  const lattice = Array.from({ length: 64 * 64 }, srand);
+  const at = (x, y) => lattice[(y & 63) * 64 + (x & 63)];
+  const noise = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    return (at(xi, yi) * (1 - u) + at(xi + 1, yi) * u) * (1 - v) + (at(xi, yi + 1) * (1 - u) + at(xi + 1, yi + 1) * u) * v;
+  };
+  const height = (x, z) => {
+    let v = 0, amp = .55, f = .011;
+    for (let o = 0; o < 4; o++) { const r = 1 - Math.abs(noise(x * f + 31 + o * 7, z * f + 57) * 2 - 1); v += r * r * amp; amp *= .48; f *= 2.1; }
+    return v;
+  };
+  const segs = 260, rings = 20, r0 = 345, r1 = 610, pos = [], col = [], idx = [];
+  const rock = new THREE.Color(), foot = new THREE.Color(1.15, 1.2, .5), snow = new THREE.Color(2.5, 3.1, 2.5);
+  for (let j = 0; j <= rings; j++) for (let i = 0; i < segs; i++) {
+    const a = i / segs * Math.PI * 2, t = j / rings, r = r0 + (r1 - r0) * t + sr(-4, 4), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const rise = THREE.MathUtils.smoothstep(t, 0, .55), y = -4 + rise * (16 + 128 * Math.pow(height(x, z), 1.35));
+    pos.push(x, y, z);
+    rock.setScalar(.72 + noise(x * .05, z * .05) * .5);
+    rock.lerp(foot, 1 - THREE.MathUtils.smoothstep(y, 6, 34));
+    rock.lerp(snow, THREE.MathUtils.smoothstep(y + (noise(x * .06 + 9, z * .06) - .5) * 26, 84, 96));
+    col.push(rock.r, rock.g, rock.b);
   }
+  for (let j = 0; j < rings; j++) for (let i = 0; i < segs; i++) {
+    const a = j * segs + i, b = j * segs + (i + 1) % segs; idx.push(a, b, a + segs, b, b + segs, a + segs);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  const ridge = new THREE.Mesh(geo, material); ridge.name = "mountain"; return ridge;
+}
+export function createMountains(scene) {
+  const mtn = new THREE.MeshStandardMaterial({ name: "mountain", color: "#9a8aa0", roughness: 1, flatShading: true, vertexColors: true });
+  const hills = new THREE.MeshStandardMaterial({ name: "hills", color: "#a29c5e", roughness: 1 });
+  addGroundGrain(hills, .5);
+  seed = 42;
+  scene.add(createRidge(mtn));
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2 + sr(-.1, .1), r = sr(250, 320), h = sr(5, 11);
     const m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 5, 0, 6.283, 0, Math.PI / 2), hills); m.scale.set(sr(70, 110), h, sr(35, 55));
@@ -400,20 +526,26 @@ function createFlagWaver(scene) {
 }
 
 /* ---------------- entry point ---------------- */
-export function createArenaV2(scene, renderer, { preset = "golden", isMobile = false } = {}) {
+export function createArenaV2(scene, renderer, { venue = "stadium", preset = "golden", isMobile = false } = {}) {
+  const indoor = venue === "stadium";
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   scene.background = null;
-  const { uniforms } = createArenaSky(scene);
+  const { sky, uniforms } = createArenaSky(scene);
   const { hemi, sun } = createArenaLights(scene, { isMobile });
-  createArenaGround(scene);
-  createArenaFence(scene);
-  createAdBoards(scene);
-  createStands(scene, { isMobile });
-  const scoreboard = createScoreboardV2(scene);
-  createYurts(scene);
-  const mountainMat = createMountains(scene);
+  const updateGrass = createArenaGround(scene, { isMobile, indoor });
+  let stadium = null, updateStands = null, mountainMat = null;
+  if (indoor) {
+    stadium = createStadium(scene, { fenceX: FENCE_X, southZ: SOUTH_Z, northZ: NORTH_Z, isMobile });
+  } else {
+    createArenaFence(scene);
+    createAdBoards(scene);
+    updateStands = createStands(scene, { isMobile });
+    createYurts(scene);
+    mountainMat = createMountains(scene);
+  }
+  const scoreboard = createScoreboardV2(scene, stadium?.scoreboard);
   const updateDust = createDust(scene, { isMobile });
   const waver = createFlagWaver(scene);
 
@@ -423,13 +555,35 @@ export function createArenaV2(scene, renderer, { preset = "golden", isMobile = f
     sun.color.set(p.sunColor); sun.intensity = p.sunIntensity; sun.position.set(...p.sunPos); sun.target.position.set(0, 0, 0);
     hemi.color.set(p.hemiSky); hemi.groundColor.set(p.hemiGround); hemi.intensity = p.hemiIntensity;
     scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
-    renderer.toneMappingExposure = p.exposure; mountainMat.color.set(p.mountain);
+    renderer.toneMappingExposure = p.exposure; mountainMat?.color.set(p.mountain);
+    if (!isMobile) bakeSkyLight(p);
+    if (indoor) { sky.visible = false; scene.background = new THREE.Color("#0a0e16"); } // the sky only lent its light
   }
-  setPreset(preset);
+
+  // Light and reflections from the actual sky instead of a flat fill; mobile keeps the cheaper hemisphere light
+  let skyLight = null;
+  function bakeSkyLight(p) {
+    const envScene = new THREE.Scene(), pmrem = new THREE.PMREMGenerator(renderer);
+    const parent = sky.parent;
+    uniforms.envPass.value = 1; envScene.add(sky);
+    skyLight?.dispose();
+    skyLight = pmrem.fromScene(envScene, .03, 1, 2000);
+    parent.add(sky); uniforms.envPass.value = 0; pmrem.dispose();
+    scene.environment = skyLight.texture; scene.environmentIntensity = .7;
+    hemi.intensity = p.hemiIntensity * .5;
+  }
+  setPreset(indoor ? "stadium" : preset);
+  let excitement = .4;
 
   return {
     scoreboard, sun, setPreset,
     refreshFlags: waver.collect, // вызвать после добавления ворот в сцену
-    update(dt, t) { updateDust(dt, t); waver.update(t); },
+    minCameraHeight: stadium?.minCameraHeight,
+    setExcitement(value) { excitement = value; },
+    update(dt, t) {
+      updateDust(dt, t); waver.update(t); uniforms.time.value = t;
+      updateGrass?.(t); updateStands?.(t, excitement); stadium?.update(t, excitement);
+    },
+    dispose() { skyLight?.dispose(); },
   };
 }
