@@ -163,9 +163,11 @@ button.set-row { cursor: pointer; }
 .mm-count { font: 700 104px/1 Oswald, sans-serif; animation: mm-in .28s cubic-bezier(.2, .9, .3, 1); }
 .mm-title { font: 700 62px/1.05 Oswald, sans-serif; animation: mm-in .28s cubic-bezier(.2, .9, .3, 1); }
 .mm-sub { font: 600 17px/1.2 Manrope, sans-serif; }
-.mm--goal { padding: 14px 40px 16px; background: rgba(31, 118, 176, .94); text-shadow: none; }
+/* Below the goal the camera is looking at, between the joystick and the buttons */
+.mm--goal { top: auto; bottom: 9%; gap: 3px; padding: 7px 22px 9px; background: rgba(31, 118, 176, .94); text-shadow: none; }
 .mm--goal.red { background: rgba(187, 53, 39, .94); }
-.mm--goal .mm-sub { font: 600 24px/1 Oswald, sans-serif; }
+.mm--goal .mm-title { font-size: 30px; }
+.mm--goal .mm-sub { font: 600 15px/1 Oswald, sans-serif; }
 .mm--small { top: 24%; }
 .mm--small .mm-title { font-size: 30px; }
 @keyframes mm-in { from { opacity: 0; transform: scale(1.35); } }
@@ -225,6 +227,8 @@ button.set-row { cursor: pointer; }
   .mm-count { font-size: 150px; }
   .mm-title { font-size: 84px; }
   .mm--small .mm-title { font-size: 40px; }
+  .mm--goal .mm-title { font-size: 42px; }
+  .mm--goal .mm-sub { font-size: 19px; }
 }
 @media (orientation: landscape) and (max-height: 520px) {
   .sh { padding-block: 4px; }
