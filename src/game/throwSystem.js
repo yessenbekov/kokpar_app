@@ -101,7 +101,8 @@ export function createThrowSystem({
   throwLandingMarker,
   clearContest,
   showMessage,
-  feedback
+  feedback,
+  requestThrow = null // a guest asks the host to throw
 }) {
   const goalRadius = goalType === "kazan" ? KAZAN_MOUTH_RADIUS : GOAL_RADIUS;
 
@@ -150,7 +151,7 @@ export function createThrowSystem({
 
     const power = kokpar.throwCharge;
     resetThrowCharge();
-    return attemptThrow(rider, true, power);
+    return requestThrow ? requestThrow(rider, power) : attemptThrow(rider, true, power);
   }
 
   function maxRange(rider) {
@@ -236,7 +237,7 @@ export function createThrowSystem({
     clearContest();
     feedback.throw();
 
-    if (active || rider.human) {
+    if (rider.human) {
       showMessage("Бросок!", "", 0.7);
     }
 

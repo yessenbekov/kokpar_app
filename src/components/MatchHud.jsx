@@ -39,6 +39,7 @@ export function MatchHud({
 
   const t = makeLangT(prefs.lang ?? "ru");
   const isTraining = settings.modeId === "training";
+  const isOnline = Boolean(settings.onlineMatchId);
 
   const playerHoldsSerke = hud.carry?.startsWith("Удерживай") || hud.carry?.startsWith("Сила");
 
@@ -221,7 +222,8 @@ export function MatchHud({
               </>
             ) : (
               <>
-                <h2>{t("Пауза", "Үзіліс", "Pause", "Тыныгуу")}</h2>
+                <h2>{isOnline ? t("Меню", "Мәзір", "Menu", "Меню") : t("Пауза", "Үзіліс", "Pause", "Тыныгуу")}</h2>
+                {isOnline && <p>{t("Матч с друзьями не останавливается.", "Достармен матч тоқтамайды.", "A match with friends does not stop.", "Достор менен матч токтобойт.")}</p>}
                 <p>{hud.blue}:{hud.red} · {hud.timer} · {settings.teamSize}×{settings.teamSize} · {goalLabel}</p>
                 <button className="qm-play" type="button" onClick={handleResume}>{t("Продолжить", "Жалғастыру", "Resume", "Улантуу")}</button>
                 <div className="pm-pair">

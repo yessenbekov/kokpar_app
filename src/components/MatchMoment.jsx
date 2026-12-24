@@ -14,6 +14,14 @@ export function MatchMoment({ moment, t }) {
     return () => clearTimeout(timer);
   }, [moment?.kind]);
 
+  if (moment?.kind === "waiting") {
+    return <div className="mm mm--small" role="status"><span className="mm-title">{t("Ждём остальных игроков", "Қалған ойыншыларды күтеміз", "Waiting for the other players", "Калган оюнчуларды күтөбүз")}</span></div>;
+  }
+
+  if (moment?.kind === "host_away") {
+    return <div className="mm mm--small" role="status"><span className="mm-title">{t("Создатель комнаты свернул игру, ждём", "Бөлме иесі ойынды жасырды, күтеміз", "The room owner switched away, waiting", "Бөлмө ээси оюнду жашырды, күтөбүз")}</span></div>;
+  }
+
   if (moment?.kind === "countdown") {
     return (
       <div className="mm" role="status">

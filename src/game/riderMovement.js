@@ -35,14 +35,15 @@ export function createRiderMovement({
   keepRiderOutsideCenterDuel,
   keepRiderOutsideKazanGoals,
   STARTING_RIDER_SPOTS,
-  remoteRider,
-  getRemoteRiderInput,
+  mirror = false, // a guest: only the own horse is driven here, the rest follows the host
   aiDifficulty = {}
 }) {
   const AI_BODY_CHECK_DIST = aiDifficulty.bodyCheckDist ?? 6.3;
   const AI_THROW_BASE = aiDifficulty.throwBase ?? 0.74;
   const AI_THROW_STAM = aiDifficulty.throwStam ?? 0.18;
   const AI_PASS_THREAT_DIST = aiDifficulty.passRadius ?? AI_PASS_THREAT_RADIUS;
+  const isControlled = (rider) => Boolean(rider.human || rider.remote);
+
   function updateRiderActionPoses(rider, dt) {
     rider.pickupPose = Math.max(0, (rider.pickupPose ?? 0) - dt * PICKUP_POSE_DECAY);
     rider.pullPose = Math.max(0, (rider.pullPose ?? 0) - dt * PULL_POSE_DECAY);
@@ -111,7 +112,7 @@ export function createRiderMovement({
     const speedDelta = targetSpeed - forwardSpeed;
     const power = speedDelta >= 0 ? rider.acceleration : rider.brakePower * (1 + sharpTurnAssist * 0.5) * (options.brake ?? 1);
     const forwardChange = clamp(speedDelta, -power * dt, power * dt);
-    const grip = clamp((rider.lateralGrip + sharpTurnAssist * (rider.human ? 4.5 : 3.2)) * dt, 0, 0.88) *
+    const grip = clamp((rider.lateralGrip + sharpTurnAssist * (isControlled(rider) ? 4.5 : 3.2)) * dt, 0, 0.88) *
       (contactSystem.isBodyCheckDriving(rider) ? DASH_GRIP : 1); // a dash may go sideways
     const surfaceDrag =
       Math.pow(hasDirection ? 0.992 : 0.965, dt * 60) *
@@ -129,7 +130,7 @@ export function createRiderMovement({
     const winding =
       kokpar.holder === rider &&
       !kokpar.contest.active &&
-      (rider.aiThrowing || (rider.human && kokpar.throwCharging) || (rider === remoteRider && getRemoteRiderInput?.().throwCharge > 0));
+      (rider.aiThrowing || (rider.human && kokpar.throwCharging) || (rider.remote && rider.remoteInput.throwCharge > 0));
     rider.throwWindup = clamp((rider.throwWindup ?? 0) + (winding ? dt / THROW_WINDUP_SECONDS : -dt * 5), 0, 1);
 
     const current = rider.throwPose ?? 0;
@@ -148,13 +149,13 @@ export function createRiderMovement({
   const BREAKAWAY_COOLDOWN = 8;
 
   function updateBreakaway(rider, dt) {
-    match.breakawayCooldown = Math.max(0, (match.breakawayCooldown ?? 0) - dt);
+    rider.breakawayCooldown = Math.max(0, (rider.breakawayCooldown ?? 0) - dt);
 
-    if (kokpar.holder !== rider || match.breakawayCooldown > 0) {
+    if (kokpar.holder !== rider || rider.breakawayCooldown > 0) {
       if (rider.breakawayActive) {
         rider.breakawayActive = false;
         rider.breakawayBoost = 1;
-        if (kokpar.holder !== rider) match.breakawayCooldown = BREAKAWAY_COOLDOWN;
+        if (kokpar.holder !== rider) rider.breakawayCooldown = BREAKAWAY_COOLDOWN;
       }
       return;
     }
@@ -175,14 +176,14 @@ export function createRiderMovement({
     if (nearestDist > BREAKAWAY_CLEAR_RADIUS) {
       if (!rider.breakawayActive) {
         rider.breakawayActive = true;
-        showMessage?.("Прорыв!", "Открытое поле — жги к воротам!", 1.6);
+        if (rider.human) showMessage?.("Прорыв!", "Открытое поле — жги к воротам!", 1.6);
       }
       rider.breakawayBoost = BREAKAWAY_BOOST;
     } else {
       if (rider.breakawayActive) {
         rider.breakawayActive = false;
         rider.breakawayBoost = 1;
-        match.breakawayCooldown = BREAKAWAY_COOLDOWN;
+        rider.breakawayCooldown = BREAKAWAY_COOLDOWN;
       }
     }
   }
@@ -197,7 +198,7 @@ export function createRiderMovement({
     );
   }
 
-  function updateHuman(rider, dt) {
+  function readPlayerInput() {
     let ax = 0;
     let az = 0;
     const actionHeld = keys.has(" ") || touchInput.action;
@@ -210,7 +211,24 @@ export function createRiderMovement({
     ax += touchInput.x;
     az += touchInput.z;
 
-    const inputStrength = clamp(Math.hypot(ax, az), 0, 1);
+    const strength = clamp(Math.hypot(ax, az), 0, 1);
+    return {
+      strength,
+      direction: strength > 0.05 ? cameraRelativeDirection(ax, az) : null,
+      actionHeld,
+      charging: kokpar.throwCharging
+    };
+  }
+
+  function readRemoteInput(rider) {
+    const { x, z, action, throwCharge } = rider.remoteInput;
+    const strength = clamp(Math.hypot(x, z), 0, 1);
+    return { strength, direction: strength > 0.05 ? normalize2D(x, z) : null, actionHeld: action, charging: throwCharge > 0 };
+  }
+
+  // The same rules for the player here and for the one over the network
+  function updateControlled(rider, dt) {
+    const { strength: inputStrength, direction: steering, actionHeld, charging } = rider.human ? readPlayerInput() : readRemoteInput(rider);
     const moving = inputStrength > 0.05;
     const bodyChecking = contactSystem.isBodyCheckActive(rider);
     const recovering = rider.bodyCheckRecovery > 0;
@@ -220,13 +238,13 @@ export function createRiderMovement({
       actionHeld &&
       !bodyChecking &&
       !recovering &&
-      !kokpar.throwCharging &&
+      !charging &&
       !contestSystem.isContestParticipant(rider) &&
       !contestSystem.isSerkeWithinReach(rider) &&
       !easingForPickup &&
       rider.stamina > 0.08;
     // A dash without steering keeps going straight instead of braking
-    const direction = moving ? cameraRelativeDirection(ax, az) : bodyChecking ? forwardVector(rider) : null;
+    const direction = moving ? steering : bodyChecking ? forwardVector(rider) : null;
 
     updateBreakaway(rider, dt);
     applyHorseControl(rider, direction, dt, {
@@ -243,32 +261,7 @@ export function createRiderMovement({
       rider.stamina = clamp(rider.stamina + dt * 0.22 * (rider.staminaRecoveryMultiplier ?? 1), 0, 1);
     }
 
-    if (actionHeld && !bodyChecking && !recovering) contestSystem.attemptGrab(rider, true);
-  }
-
-  function updateRemoteRider(rider, dt) {
-    const input = getRemoteRiderInput?.() ?? { x: 0, z: 0, action: false };
-    const ax = input.x ?? 0;
-    const az = input.z ?? 0;
-    const inputStrength = clamp(Math.hypot(ax, az), 0, 1);
-    const moving = inputStrength > 0.05;
-    const sprint = moving && Boolean(input.sprint) && rider.stamina > 0.08;
-    const direction = moving ? normalize2D(ax, az) : null;
-
-    applyHorseControl(rider, direction, dt, {
-      sprint,
-      urgency: moving ? 0.38 + inputStrength * 0.68 : 1
-    });
-
-    if (sprint && moving) {
-      rider.stamina = clamp(rider.stamina - dt * 0.36, 0, 1);
-    } else {
-      rider.stamina = clamp(rider.stamina + dt * 0.18, 0, 1);
-    }
-
-    if (Boolean(input.action) && !contactSystem.isBodyCheckActive(rider)) {
-      contestSystem.attemptGrab(rider, true);
-    }
+    if (!mirror && actionHeld && !bodyChecking && !recovering) contestSystem.attemptGrab(rider, true);
   }
 
   function updateAI(rider, dt, time) {
@@ -353,13 +346,11 @@ export function createRiderMovement({
       if (isWaitingDuringDuel) {
         rider.vx = 0;
         rider.vz = 0;
-      } else if (rider.staggerTime > 0) {
+      } else if (rider.staggerTime > 0 && (!mirror || rider.human)) {
         applyHorseControl(rider, null, dt, { brake: STAGGER_BRAKE }); // stumbles on rather than stopping dead
-      } else if (rider.human) {
-        updateHuman(rider, dt);
-      } else if (remoteRider && rider === remoteRider) {
-        updateRemoteRider(rider, dt);
-      } else {
+      } else if (isControlled(rider)) {
+        updateControlled(rider, dt);
+      } else if (!mirror) {
         updateAI(rider, dt, time);
       }
 
@@ -374,7 +365,7 @@ export function createRiderMovement({
           ? 0.78
           : 1;
       const heldSpeedFactor = kokpar.holder === rider ? rider.carrySpeedMultiplier ?? 0.88 : 1.04;
-      const maxSpeed = rider.maxSpeed * heldSpeedFactor * (rider.human ? (rider.breakawayBoost ?? 1) : 1) * contestSpeedFactor * checkSpeedFactor;
+      const maxSpeed = rider.maxSpeed * heldSpeedFactor * (isControlled(rider) ? (rider.breakawayBoost ?? 1) : 1) * contestSpeedFactor * checkSpeedFactor;
       const speed = Math.hypot(rider.vx, rider.vz);
 
       if (speed > maxSpeed) {
@@ -411,9 +402,9 @@ export function createRiderMovement({
       updateRiderThrowPose(rider, dt);
       updateRiderActionPoses(rider, dt);
 
-      if (rider.human) {
-        updateHuman(rider, dt);
-      } else {
+      if (isControlled(rider)) {
+        updateControlled(rider, dt);
+      } else if (!mirror) {
         const target = startLaneWarmupTarget(rider, index, time, STARTING_RIDER_SPOTS);
         const targetDistance = Math.hypot(target.x - rider.x, target.z - rider.z);
         const direction = targetDistance > 0.8 ? normalize2D(target.x - rider.x, target.z - rider.z) : null;

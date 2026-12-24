@@ -19,6 +19,7 @@ export function createOnlineMatchSync({ matchId, isHost, onStatusChange, onRecei
   let reconnectTimer = null;
   let channel = null;
   let hostLeftFired = false;
+  let connected = false; // before that supabase-js would send every message as a separate HTTP request
 
   // Guest-side: track when the last state arrived to detect a silent host
   let lastStateAt = Date.now();
@@ -32,9 +33,10 @@ export function createOnlineMatchSync({ matchId, isHost, onStatusChange, onRecei
   }
 
   function attach() {
-    channel = supabase.channel(channelName, {
+    const current = supabase.channel(channelName, {
       config: { broadcast: { self: false } }
     });
+    channel = current;
 
     channel
       .on("broadcast", { event: "state" }, ({ payload }) => {
@@ -50,7 +52,9 @@ export function createOnlineMatchSync({ matchId, isHost, onStatusChange, onRecei
         if (!isHost) fireHostLeft();
       })
       .subscribe((status, err) => {
-        if (destroyed) return;
+        // A channel we removed ourselves still reports CLOSED: reconnecting on that would never end
+        if (destroyed || channel !== current) return;
+        connected = status === "SUBSCRIBED" && !err;
 
         if (err) {
           console.error("[sync] ошибка подписки:", err);
@@ -85,23 +89,27 @@ export function createOnlineMatchSync({ matchId, isHost, onStatusChange, onRecei
       return;
     }
 
+    if (reconnectTimer) clearTimeout(reconnectTimer);
     const delay = RETRY_DELAYS[retryCount++];
     onStatusChange?.("reconnecting");
     console.log(`[sync] ${role} реконнект через ${delay}ms (попытка ${retryCount}/${RETRY_DELAYS.length})`);
 
     reconnectTimer = setTimeout(() => {
       if (destroyed) return;
-      if (channel) {
-        supabase.removeChannel(channel);
-        channel = null;
-      }
+      const old = channel;
+      channel = null;
+      if (old) supabase.removeChannel(old);
       attach();
     }, delay);
   }
 
+  function send(event, payload) {
+    if (connected) channel?.send({ type: "broadcast", event, payload });
+  }
+
   // Host: announce departure on beforeunload / pagehide (best-effort)
   function handleUnload() {
-    channel?.send({ type: "broadcast", event: "host_left", payload: {} });
+    send("host_left", {});
   }
 
   if (isHost) {
@@ -113,10 +121,10 @@ export function createOnlineMatchSync({ matchId, isHost, onStatusChange, onRecei
 
   return {
     sendState(state) {
-      channel?.send({ type: "broadcast", event: "state", payload: state });
+      send("state", state);
     },
     sendInput(input) {
-      channel?.send({ type: "broadcast", event: "input", payload: input });
+      send("input", input);
     },
     notifyHostLeft() {
       if (isHost) handleUnload();

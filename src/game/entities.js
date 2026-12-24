@@ -5,13 +5,14 @@ import { DEFAULT_HORSE_TYPE_ID, coatPresetById, horseTypeById } from "./horseTyp
 export function createRider(config) {
   const horseType = horseTypeById(config.horseType);
   const stats = horseType.stats;
-  const aiSpeedScale = config.human ? 1 : (config.aiSpeedScale ?? 1);
-  const aiAccelScale = config.human ? 1 : (config.aiAccelScale ?? 1);
-  const baseMaxSpeed = config.human ? 19.5 : 18 * aiSpeedScale;
-  const baseAcceleration = config.human ? 27 : 24 * aiAccelScale;
-  const baseBrakePower = config.human ? 44 : 38 * aiAccelScale;
-  const baseTurnRate = config.human ? 4.15 : 3.25;
-  const baseLateralGrip = config.human ? 9.2 : 7.4;
+  const controlled = config.human || config.person; // a person rides it, here or over the network
+  const aiSpeedScale = controlled ? 1 : (config.aiSpeedScale ?? 1);
+  const aiAccelScale = controlled ? 1 : (config.aiAccelScale ?? 1);
+  const baseMaxSpeed = controlled ? 19.5 : 18 * aiSpeedScale;
+  const baseAcceleration = controlled ? 27 : 24 * aiAccelScale;
+  const baseBrakePower = controlled ? 44 : 38 * aiAccelScale;
+  const baseTurnRate = controlled ? 4.15 : 3.25;
+  const baseLateralGrip = controlled ? 9.2 : 7.4;
 
   return {
     ...config,

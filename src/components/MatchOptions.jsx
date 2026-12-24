@@ -17,7 +17,7 @@ export function matchSummary(settings, t) {
   ].join(" · ");
 }
 
-function Choice({ label, value, options, onChange }) {
+export function Choice({ label, value, options, onChange, disabled = false }) {
   return (
     <div className="mo-group">
       <span className="mo-label">{label}</span>
@@ -28,6 +28,7 @@ function Choice({ label, value, options, onChange }) {
             type="button"
             className={`mo-option${option.id === value ? " active" : ""}`}
             aria-pressed={option.id === value}
+            disabled={disabled}
             onClick={() => onChange(option.id)}
           >
             <strong>{option.name}</strong>

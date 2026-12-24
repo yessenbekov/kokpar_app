@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { Check, Pencil, Play, X } from "lucide-react";
+import { useState } from "react";
+import { Check, Pencil, X } from "lucide-react";
 import { gameModeById } from "../app/gameModes.js";
 import { MatchOptions, matchSummary } from "./MatchOptions.jsx";
 import { HorseStable } from "./HorseStable.jsx";
@@ -17,32 +17,11 @@ import { Coins } from "./Coins.jsx";
 import { CoinChip, ScreenHead } from "./ScreenHead.jsx";
 import { SettingsControls } from "./SettingsControls.jsx";
 
-const EMPTY_ONLINE_STATE = {
-  allReady: false, canStart: false, hasRoom: false, isHost: false,
-  playerReady: false, playersCount: 0, readyCount: 0,
-  onlineMatchId: "", roomCode: "", status: "idle"
-};
-
-function sameOnlineState(left, right) {
-  return Object.keys(EMPTY_ONLINE_STATE).every((key) => left[key] === right[key]);
-}
-
-function onlineStartLabel(lobbyState, t) {
-  if (!lobbyState.hasRoom) return t("Создай или войди в комнату", "Бөлме жасаңыз немесе кіріңіз", "Create or join a room");
-  if (lobbyState.status === "starting") return t("Стартуем", "Басталуда", "Starting");
-  if (!lobbyState.isHost) return t("Ждём, когда создатель комнаты начнёт", "Бөлме иесі бастағанын күтеміз", "Waiting for the room owner to start", "Бөлмө ээси баштаганын күтөбүз");
-  if (!lobbyState.allReady) return t("Все должны быть готовы", "Барлығы дайын болуы керек", "Everyone must be ready");
-  return t("Начать матч", "Матчты бастау", "Start match", "Матчты баштоо");
-}
-
 export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, onHorseRename, onHorseDelete, onSettingChange, onStart, onQuickPlay, onShowRules, onRiderRename, onBuyItem, onBuyHorse, onEquipItem, onListItem, onCancelListing, onPurchase, onEquipFromInventory, sold, onSoldSeen }) {
   const selectedHorse = profile.ownedHorses.find((horse) => horse.id === settings.horseId) ?? profile.ownedHorses[0];
   const selectedMode = gameModeById(settings.modeId);
   const onlineMode = selectedMode.id === "online_room";
   const [navTab, setNavTab] = useState("game");
-  const [onlineReady, setOnlineReady] = useState(false);
-  const [onlineStartRequest, setOnlineStartRequest] = useState(0);
-  const [onlineLobbyState, setOnlineLobbyState] = useState(EMPTY_ONLINE_STATE);
   const [editingRider, setEditingRider] = useState(false);
   const [draftRiderName, setDraftRiderName] = useState(profile.riderName);
   const [stableTab, setStableTab] = useState("stable");
@@ -54,8 +33,6 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
   const lang = settings.lang ?? "ru";
   const t = makeLangT(lang);
   const back = t("Назад", "Артқа", "Back", "Артка");
-
-  const canStart = !onlineMode || onlineLobbyState.canStart;
 
   function goHome() {
     setHomeScreen(true);
@@ -71,24 +48,6 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
     // Setting the mode resets the goal, so an unchanged mode is left alone
     if (settings.modeId !== modeId) onSettingChange("modeId", modeId);
     openTab("game");
-  }
-  const startLabel = onlineMode ? onlineStartLabel(onlineLobbyState, t) : selectedMode.startLabel;
-
-  const handleOnlineLobbyStateChange = useCallback((nextState) => {
-    setOnlineLobbyState((currentState) => (sameOnlineState(currentState, nextState) ? currentState : nextState));
-  }, []);
-
-  useEffect(() => {
-    setOnlineReady(false);
-    setOnlineLobbyState(EMPTY_ONLINE_STATE);
-  }, [settings.modeId, settings.teamSide, settings.horseId]);
-
-  function handleStart() {
-    if (onlineMode) {
-      setOnlineStartRequest((r) => r + 1);
-      return;
-    }
-    onStart();
   }
 
   function submitRiderName(e) {
@@ -113,11 +72,11 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
     setListingDraft(null);
   }
 
-  // Match settings and the open horse card bring their own header
+  // Match settings, the online room and the open horse card bring their own header
   const screenTitle = homeScreen
     ? null
     : navTab === "game"
-      ? onlineMode ? t("Игра с друзьями", "Достармен ойын", "Play with friends", "Достор менен оюн") : null
+      ? null
       : navTab === "stable"
         ? stableCardOpen ? null : t("Конюшня", "Қора", "Stable", "Аткана")
         : navTab === "history"
@@ -208,29 +167,16 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
 
               {/* Online lobby */}
               {onlineMode && (
-                <div className="wizard-section">
-                  <OnlineRoomLobby
-                    auth={auth}
-                    profile={profile}
-                    selectedHorse={selectedHorse}
-                    settings={settings}
-                    ready={onlineReady}
-                    startRequest={onlineStartRequest}
-                    onReadyChange={setOnlineReady}
-                    onTeamChange={(teamSide) => onSettingChange("teamSide", teamSide)}
-                    onBackToLogin={onBackToLogin}
-                    onLobbyStateChange={handleOnlineLobbyStateChange}
-                    onRoomStart={onStart}
-                  />
-                  {auth.status === "signed-in" && (
-                    <div className="tab-footer wizard-footer">
-                      <button className="start-button" type="button" onClick={handleStart} disabled={!canStart}>
-                        <Play size={19} fill="currentColor" strokeWidth={2.4} />
-                        <span>{startLabel}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <OnlineRoomLobby
+                  auth={auth}
+                  profile={profile}
+                  selectedHorse={selectedHorse}
+                  settings={settings}
+                  onTeamChange={(teamSide) => onSettingChange("teamSide", teamSide)}
+                  onBackToLogin={onBackToLogin}
+                  onBack={goHome}
+                  onRoomStart={onStart}
+                />
               )}
 
               {!onlineMode && (
@@ -241,7 +187,7 @@ export function MatchSetup({ profile, settings, auth, onBackToLogin, onSignOut, 
                   onChange={onSettingChange}
                   onChangeHorse={() => setNavTab("stable")}
                   onBack={goHome}
-                  onStart={handleStart}
+                  onStart={() => onStart()}
                 />
               )}
             </div>

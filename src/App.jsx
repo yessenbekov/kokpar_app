@@ -71,6 +71,8 @@ export default function App() {
 
     const settingsSnapshot = { ...activeSettings };
     const isOnlineHost = settingsSnapshot.onlineIsHost !== false;
+    let matchFinished = false;
+    let leaveTimer = null;
     const gameSettings = {
       ...activeSettings,
       matchSeconds: activeSettings.matchMinutes * 60,
@@ -81,7 +83,11 @@ export default function App() {
             console.warn("online match event failed", error);
           });
         }
+        // The host started another match: back to the field
+        if (event.type === "match_restarted") setMatchReward(null);
+        if (event.type === "match_started") matchFinished = false;
         if (event.type === "match_finished") {
+          matchFinished = true;
           handleMatchFinished(event, settingsSnapshot);
         }
       }
@@ -114,16 +120,17 @@ export default function App() {
           gameRef.current?.applyNetworkState(state);
         },
         onReceiveInput(input) {
-          gameRef.current?.setRemoteRiderInput(input);
+          gameRef.current?.receiveNetworkInput(input);
         },
         onHostLeft() {
+          if (matchFinished) return; // the result stays on the screen
           setHud((h) => ({
             ...h,
             message: "Хост вышел из игры",
             submessage: "Матч завершён. Возврат в меню…",
             showBanner: true
           }));
-          setTimeout(() => {
+          leaveTimer = setTimeout(() => {
             gameRef.current?.destroy();
             gameRef.current = null;
             setActiveSettings(null);
@@ -133,20 +140,22 @@ export default function App() {
         }
       });
 
-      const isSpectator = settingsSnapshot.teamSide === "spectator";
+      // Supabase counts every message, sent and received (100 a second for the whole project on the free
+      // plan), so the state goes out ten times a second and the input only when it changes
       stateBroadcastInterval = setInterval(() => {
         if (isOnlineHost) {
           const state = gameRef.current?.getNetworkState?.();
           if (state) syncRef.current?.sendState(state);
-        } else if (!isSpectator) {
-          const input = gameRef.current?.getLocalPlayerInput?.();
+        } else {
+          const input = gameRef.current?.getNetworkInput?.();
           if (input) syncRef.current?.sendInput(input);
         }
-      }, 50);
+      }, isOnlineHost ? 100 : 50);
     }
 
     return () => {
       if (stateBroadcastInterval) clearInterval(stateBroadcastInterval);
+      if (leaveTimer) clearTimeout(leaveTimer);
       if (isOnlineHost) syncRef.current?.notifyHostLeft();
       syncRef.current?.destroy();
       syncRef.current = null;
@@ -874,6 +883,7 @@ export default function App() {
         reward={matchReward}
         onRestart={() => { gameRef.current?.restart(); setMatchReward(null); }}
         onLobby={() => { openSettings(); setMatchReward(null); }}
+        hostStartsNext={Boolean(activeSettings?.onlineMatchId) && activeSettings.onlineIsHost === false}
         riderName={profile?.riderName ?? ""}
         lang={settings.lang ?? "ru"}
       />

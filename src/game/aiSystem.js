@@ -241,7 +241,7 @@ export function createAISystem({
   function chooseAITargetRaw(rider) {
     const teammates = ridersForTeam(rider.team);
     const opponents = ridersForTeam(opponentTeam(rider.team));
-    const aiTeammates = teammates.filter((teammate) => !teammate.human);
+    const aiTeammates = teammates.filter((teammate) => !teammate.human && !teammate.remote);
     const aiIndex = Math.max(0, aiTeammates.indexOf(rider));
     const side = rider.name.charCodeAt(0) % 2 === 0 ? 1 : -1;
 

@@ -46,6 +46,7 @@ import {
   createContestSystem
 } from "./contestSystem.js";
 import { createRiderMovement } from "./riderMovement.js";
+import { createNetMatch } from "./netMatch.js";
 import { createQualityGovernor } from "./qualityGovernor.js";
 import { createDustSystem } from "./dustParticles.js";
 import {
@@ -140,63 +141,31 @@ const BLUE_RIDER_NAMES = ["Сен", "Арман", "Ерлан", "Данияр", 
 const RED_RIDER_NAMES = ["Бек", "Нур", "Самат", "Руслан", "Марат"];
 const AI_HORSE_ROTATION = ["argymak", "zhuyrik", "auyr", "argymak", "auyr"];
 
-function createInitialRiders(teamSize, playerHorseType = DEFAULT_HORSE_TYPE_ID, playerHorseName = null, playerTeam = TEAM.blue, playerCoatId = null, aiSpeedScale = 1, aiAccelScale = 1, soloOnly = false, remoteCoatId = null) {
-  if (soloOnly) {
-    return [
-      createRider({
-        name: BLUE_RIDER_NAMES[0],
-        team: TEAM.blue,
-        human: true,
-        x: STARTING_RIDER_SPOTS[0][0],
-        z: STARTING_RIDER_SPOTS[0][1],
-        color: COLORS.blue,
-        horseType: playerHorseType,
-        horseName: playerHorseName,
-        coatId: playerCoatId,
-        aiSpeedScale: 1,
-        aiAccelScale: 1
-      })
-    ];
-  }
-
+/** `people` maps a rider's index to whoever rides it: { local, riderName, horseType, horseName, coatId }. */
+function createInitialRiders(teamSize, people, aiSpeedScale = 1, aiAccelScale = 1, soloOnly = false) {
   const riders = [];
-  const size = clamp(Math.round(teamSize), 1, 5);
+  const count = soloOnly ? 1 : clamp(Math.round(teamSize), 1, 5) * 2;
 
-  for (let i = 0; i < size; i += 1) {
-    const blueSpot = STARTING_RIDER_SPOTS[i * 2];
-    const redSpot = STARTING_RIDER_SPOTS[i * 2 + 1];
-    const blueIsPlayer = i === 0 && playerTeam === TEAM.blue;
-    const redIsPlayer = i === 0 && playerTeam === TEAM.red;
-
-    riders.push(
-      createRider({
-        name: BLUE_RIDER_NAMES[i],
-        team: TEAM.blue,
-        human: blueIsPlayer,
-        x: blueSpot[0],
-        z: blueSpot[1],
-        color: blueIsPlayer ? COLORS.blue : COLORS.blueAlt,
-        horseType: blueIsPlayer ? playerHorseType : AI_HORSE_ROTATION[i],
-        horseName: blueIsPlayer ? playerHorseName : null,
-        coatId: blueIsPlayer ? playerCoatId : (i === 0 && playerTeam === TEAM.red ? remoteCoatId : null),
-        aiSpeedScale: blueIsPlayer ? 1 : aiSpeedScale,
-        aiAccelScale: blueIsPlayer ? 1 : aiAccelScale
-      })
-    );
+  for (let index = 0; index < count; index += 1) {
+    const isBlue = index % 2 === 0;
+    const slot = Math.floor(index / 2);
+    const person = people.get(index);
+    const [x, z] = STARTING_RIDER_SPOTS[index];
 
     riders.push(
       createRider({
-        name: RED_RIDER_NAMES[i],
-        team: TEAM.red,
-        human: redIsPlayer,
-        x: redSpot[0],
-        z: redSpot[1],
-        color: COLORS.red,
-        horseType: redIsPlayer ? playerHorseType : AI_HORSE_ROTATION[(i + 1) % AI_HORSE_ROTATION.length],
-        horseName: redIsPlayer ? playerHorseName : null,
-        coatId: redIsPlayer ? playerCoatId : (i === 0 && playerTeam === TEAM.blue ? remoteCoatId : null),
-        aiSpeedScale: redIsPlayer ? 1 : aiSpeedScale,
-        aiAccelScale: redIsPlayer ? 1 : aiAccelScale
+        name: person?.riderName ?? (isBlue ? BLUE_RIDER_NAMES : RED_RIDER_NAMES)[slot],
+        team: isBlue ? TEAM.blue : TEAM.red,
+        human: Boolean(person?.local),
+        person: Boolean(person),
+        x,
+        z,
+        color: isBlue ? (person ? COLORS.blue : COLORS.blueAlt) : COLORS.red,
+        horseType: person?.horseType ?? AI_HORSE_ROTATION[(slot + (isBlue ? 0 : 1)) % AI_HORSE_ROTATION.length],
+        horseName: person?.horseName ?? null,
+        coatId: person?.coatId ?? null,
+        aiSpeedScale,
+        aiAccelScale
       })
     );
   }
@@ -244,7 +213,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
     horseType: horseTypeById(options.horseType).id,
     horseName: typeof options.horseName === "string" && options.horseName.trim() ? options.horseName.trim() : null,
     horseCoatId: typeof options.horseCoatId === "string" ? options.horseCoatId : null,
-    opponentCoatId: typeof options.opponentHorseCoatId === "string" ? options.opponentHorseCoatId : null,
     onMatchEvent: typeof options.onMatchEvent === "function" ? options.onMatchEvent : null
   };
   const isTraining = options.modeId === "training";
@@ -320,7 +288,18 @@ export function createKokparGame(container, onHudChange, options = {}) {
   scene.add(redGoal);
   arenaPresentation.refreshFlags();
 
-  const riders = createInitialRiders(gameSettings.teamSize, gameSettings.horseType, gameSettings.horseName, isSpectator ? null : playerTeam, gameSettings.horseCoatId, difficulty.speedScale, difficulty.accelScale, isTraining, isOnline ? gameSettings.opponentCoatId : null);
+  // Who rides which horse. Online every device builds the same list from the room.
+  const localPerson = { local: true, horseType: gameSettings.horseType, horseName: gameSettings.horseName, coatId: gameSettings.horseCoatId };
+  const roster = (isOnline && Array.isArray(options.onlineRoster) ? options.onlineRoster : [])
+    .filter((entry) => entry.slot >= 0 && entry.slot < gameSettings.teamSize)
+    .map((entry) => ({ ...entry, index: entry.slot * 2 + (entry.team === "red" ? 1 : 0) }));
+  const people = new Map();
+  if (roster.length > 0) {
+    roster.forEach((entry) => people.set(entry.index, entry.id === options.onlinePlayerId ? localPerson : { ...entry, local: false }));
+  } else if (!isSpectator) {
+    people.set(playerTeam === TEAM.red && !isTraining ? 1 : 0, localPerson);
+  }
+  const riders = createInitialRiders(gameSettings.teamSize, people, difficulty.speedScale, difficulty.accelScale, isTraining);
   const player = riders.find(r => r.human) ?? riders[0];
 
   // Apply equipment bonuses to the human player's stats
@@ -345,10 +324,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
     player.bodyCheckPowerMultiplier = s.bodyCheckPower;
     player.bodyCheckLungeMultiplier = s.bodyCheckLunge;
   }
-
-  const remoteRider = isOnline && !isOnlineGuest && !isSpectator ? (riders.find(r => r.team !== player.team) ?? null) : null;
-  let remoteRiderInput = { x: 0, z: 0, action: false, throwCharge: 0 };
-  function getRemoteRiderInput() { return remoteRiderInput; }
 
   function setRiderGroup(rider, nextGroup) {
     if (rider.group) {
@@ -522,7 +497,6 @@ export function createKokparGame(container, onHudChange, options = {}) {
     playerContestsLost: 0,
     blueHoldSec: 0,
     redHoldSec: 0,
-    breakawayCooldown: 0,
     announcedFinal30: false,
     announcedFinal10: false,
     lastPlayerTeamScore: 0,
@@ -592,7 +566,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
     throwLandingMarker,
     clearContest,
     showMessage,
-    feedback
+    feedback,
+    requestThrow: isOnlineGuest ? askHostToThrow : null
   });
 
   const {
@@ -638,7 +613,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
     clearContest,
     resetThrowCharge,
     actionHeldForRider,
-    isPlayerControlled: (rider) => Boolean(rider.human) || rider === remoteRider,
+    isPlayerControlled: (rider) => Boolean(rider.human || rider.remote),
     closestRider,
     aiDifficulty: difficulty
   });
@@ -675,8 +650,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
     keepRiderOutsideKazanGoals,
     STARTING_RIDER_SPOTS,
     showMessage,
-    remoteRider,
-    getRemoteRiderInput,
+    mirror: isOnlineGuest,
     aiDifficulty: difficulty
   });
 
@@ -744,7 +718,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
   }
 
   function actionHeldForRider(rider) {
-    if (remoteRider && rider === remoteRider) return remoteRiderInput.action;
+    if (rider.remote) return rider.remoteInput.action;
     return rider.human && (keys.has(" ") || touchInput.action);
   }
 
@@ -885,6 +859,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
   // What the match shows in big letters right now
   function currentMoment() {
     if (match.over) return null;
+    if (match.waiting) return { kind: "waiting" };
+    if (match.hostAway) return { kind: "host_away" };
     if (match.phase === "countdown") {
       return {
         kind: "countdown",
@@ -946,7 +922,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
       contestLifter: !kokpar.contest.lifter ? null : kokpar.contest.lifter === player ? "player" : "opponent",
       // Contest time runs slower than the real clock in a mounted fight, the beat must not
       contestBeatPhase: playerFights
-        ? ((kokpar.contest.time / (mountedContest ? MOUNTED_SLOW_MOTION : 1)) % RHYTHM_SECONDS) / RHYTHM_SECONDS
+        ? ((kokpar.contest.time / timeScale()) % RHYTHM_SECONDS) / RHYTHM_SECONDS
         : 0,
       rhythmFeedback: playerFights ? (player.rhythmFeedback ?? null) : null,
       playerTeam: player.team,
@@ -985,12 +961,20 @@ export function createKokparGame(container, onHudChange, options = {}) {
       serkeDistance: kokpar.holder ? 0 : Math.round(Math.hypot(kokpar.x - player.x, kokpar.z - player.z)),
       blueScore: possessionShare(TEAM.blue),
       redScore: 100 - possessionShare(TEAM.blue),
-      message: isCountdown ? `${match.countdownLabel} ${countdown}` : match.message,
+      message: match.waiting ? "Ждём игроков" : isCountdown ? `${match.countdownLabel} ${countdown}` : match.message,
       submessage: match.submessage,
       showBanner: isCountdown || match.messageTime > 0 || match.over,
       moment: currentMoment(),
       radar: radarState()
     });
+  }
+
+  // A tug of war runs slower. Online everybody shares one clock, so only a fight between two people slows it.
+  function timeScale() {
+    if (!kokpar.contest.active || kokpar.contest.mode !== "mounted") return 1;
+    const { holder, challenger } = kokpar.contest;
+    const slow = isOnline ? holder?.person && challenger?.person : isMountedContestParticipant(player);
+    return slow ? MOUNTED_SLOW_MOTION : 1;
   }
 
   function emitMatchEvent(type, payload = {}) {
@@ -1133,9 +1117,12 @@ export function createKokparGame(container, onHudChange, options = {}) {
       }
     }
 
-    if (nextInput.bodyCheck) {
-      contactSystem.startBodyCheck(player);
-    }
+    if (nextInput.bodyCheck) playerBodyCheck();
+  }
+
+  function playerBodyCheck() {
+    if (!player.human) return;
+    if (contactSystem.startBodyCheck(player) && isOnlineGuest) net.countAction("checks");
   }
 
   function resetTouchInput() {
@@ -1195,6 +1182,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
     player.rhythmLastTap = now;
     tugTap(player, quality);
+    if (isOnlineGuest && player.human) net.countAction("taps", quality);
     player.rhythmFeedback = quality;
     player.rhythmFeedbackAge = 0;
   }
@@ -1498,7 +1486,10 @@ export function createKokparGame(container, onHudChange, options = {}) {
     kokpar.looseCooldown = GOAL_CELEBRATION_SECONDS;
     resetThrowCharge();
     clearContest();
+    announceGoal(team);
+  }
 
+  function announceGoal(team) {
     const playerTeam = player.team;
     const scoringTeamScore = match[team];
     const opponentTeamScore = match[team === TEAM.blue ? TEAM.red : TEAM.blue];
@@ -1575,6 +1566,24 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
 
 
+  function finishMatch() {
+    match.over = true;
+    const winner = match.blue === match.red ? "Ничья" : match.blue > match.red ? "Синие победили" : "Красные победили";
+    if (!match.finishEventSent) {
+      match.finishEventSent = true;
+      emitMatchEvent("match_finished", {
+        winner,
+        score: { blue: match.blue, red: match.red },
+        playerGoals: match.playerGoals,
+        playerSteals: match.playerSteals,
+        playerContestsWon: match.playerContestsWon,
+        playerContestsLost: match.playerContestsLost,
+        possession: possessionShare(player.team)
+      });
+    }
+    showMessage(winner, isOnlineGuest ? "Новый матч запускает создатель комнаты." : "Можно начать новый матч.", 999);
+  }
+
   function restart() {
     match.blue = 0;
     match.red = 0;
@@ -1590,7 +1599,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
     match.redHoldSec = 0;
     match.announcedFinal30 = false;
     match.announcedFinal10 = false;
-    match.breakawayCooldown = 0;
+    riders.forEach((rider) => { rider.breakawayCooldown = 0; });
     match.lastPlayerTeamScore = 0;
     match.lastCountdownInt = isTraining ? 0 : gameSettings.matchSeconds;
     resetPositions();
@@ -1796,6 +1805,27 @@ export function createKokparGame(container, onHudChange, options = {}) {
   }
 
 
+  function carrySerke(rider, dt) {
+    const forward = forwardVector(rider);
+    const side = { x: -forward.z, z: forward.x };
+    const carrySide = carrySideOf(rider);
+
+    // Swung back and up before a throw
+    const windup = rider.throwWindup ?? 0;
+    const pulledAt = kokpar.contest.active && kokpar.contest.mode === "mounted";
+    rider.serkeClamp = approachClamp(rider.serkeClamp, pulledAt ? 0 : 1, dt);
+    const clamped = serkeClampOf(rider);
+    const carryForward = lerp(0.9 - windup * WINDUP_BACK, CLAMP.forward, clamped);
+    const carryOut = carrySide * lerp(1.1, CLAMP.side, clamped);
+
+    kokpar.x = rider.x + forward.x * carryForward + side.x * carryOut;
+    kokpar.y = lerp(CARRIED_SERKE_HEIGHT + windup * WINDUP_UP, CLAMP.height, clamped);
+    kokpar.z = rider.z + forward.z * carryForward + side.z * carryOut;
+    kokpar.vx = rider.vx;
+    kokpar.vy = 0;
+    kokpar.vz = rider.vz;
+  }
+
   function updateKokpar(dt) {
     kokpar.looseCooldown = Math.max(0, kokpar.looseCooldown - dt);
 
@@ -1808,24 +1838,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
     if (kokpar.holder) {
       const rider = kokpar.holder;
-      const forward = forwardVector(rider);
-      const side = { x: -forward.z, z: forward.x };
-      const carrySide = carrySideOf(rider);
-
-      // Swung back and up before a throw
-      const windup = rider.throwWindup ?? 0;
-      const pulledAt = kokpar.contest.active && kokpar.contest.mode === "mounted";
-      rider.serkeClamp = approachClamp(rider.serkeClamp, pulledAt ? 0 : 1, dt);
-      const clamped = serkeClampOf(rider);
-      const carryForward = lerp(0.9 - windup * WINDUP_BACK, CLAMP.forward, clamped);
-      const carryOut = carrySide * lerp(1.1, CLAMP.side, clamped);
-
-      kokpar.x = rider.x + forward.x * carryForward + side.x * carryOut;
-      kokpar.y = lerp(CARRIED_SERKE_HEIGHT + windup * WINDUP_UP, CLAMP.height, clamped);
-      kokpar.z = rider.z + forward.z * carryForward + side.z * carryOut;
-      kokpar.vx = rider.vx;
-      kokpar.vy = 0;
-      kokpar.vz = rider.vz;
+      carrySerke(rider, dt);
 
       if (kokpar.contest.active && kokpar.contest.mode === "mounted") {
         updateContest(dt);
@@ -2453,14 +2466,14 @@ export function createKokparGame(container, onHudChange, options = {}) {
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
       event.preventDefault();
     }
-    if (key === "r") restart();
+    if (key === "r" && !isOnline) restart();
     if (key === "c" && !event.repeat) {
       cycleCameraMode();
       keys.delete(key);
       return;
     }
     if (key === "e" && !event.repeat) {
-      contactSystem.startBodyCheck(player);
+      playerBodyCheck();
       keys.delete(key);
       return;
     }
@@ -2531,8 +2544,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
 
     const rawDt = clamp((now - lastFrameTime) / 1000, 0, 0.033);
     if (assetsLoaded) qualityGovernor.sample(now - lastFrameTime);
-    const inMountedDuel = isMountedContestParticipant(player);
-    const dt = inMountedDuel ? rawDt * MOUNTED_SLOW_MOTION : rawDt;
+    const dt = rawDt * timeScale();
     const time = now / 1000;
     lastFrameTime = now;
 
@@ -2542,7 +2554,10 @@ export function createKokparGame(container, onHudChange, options = {}) {
       return;
     }
 
-    if (!match.over) {
+    if (isOnlineGuest) {
+      updateGuestMatch(dt, time);
+    } else if (!match.over) {
+      if (isOnline) net.watchPlayers();
       if (match.phase === "countdown") {
         if (!match.duelMode) {
           updateStartLaneMovement(dt, time);
@@ -2550,12 +2565,8 @@ export function createKokparGame(container, onHudChange, options = {}) {
           riders.forEach(keepRiderInStartLane);
         }
 
-        match.countdown -= dt;
-        const countdownInt = Math.ceil(clamp(match.countdown, 0, ROUND_COUNTDOWN_SECONDS));
-        if (countdownInt !== match.lastCountdownInt && countdownInt >= 1) {
-          feedback.countdown(countdownInt);
-          match.lastCountdownInt = countdownInt;
-        }
+        if (!match.waiting) match.countdown -= dt;
+        tickCountdown();
         if (match.countdown <= 0) {
           startRound();
         }
@@ -2568,21 +2579,7 @@ export function createKokparGame(container, onHudChange, options = {}) {
           match.time -= dt;
           if (match.time <= 0) {
             match.time = 0;
-            match.over = true;
-            const winner = match.blue === match.red ? "Ничья" : match.blue > match.red ? "Синие победили" : "Красные победили";
-            if (!match.finishEventSent) {
-              match.finishEventSent = true;
-              emitMatchEvent("match_finished", {
-                winner,
-                score: { blue: match.blue, red: match.red },
-                playerGoals: match.playerGoals,
-                playerSteals: match.playerSteals,
-                playerContestsWon: match.playerContestsWon,
-                playerContestsLost: match.playerContestsLost,
-                possession: possessionShare(player.team)
-              });
-            }
-            showMessage(winner, "Можно начать новый матч.", 999);
+            finishMatch();
           }
         }
         if (!match.over) {
@@ -2620,111 +2617,142 @@ export function createKokparGame(container, onHudChange, options = {}) {
     animationFrame = requestAnimationFrame(frame);
   }
 
-  function buildNetworkState() {
-    return {
-      r: riders.map(r => [
-        Math.round(r.x * 100) / 100,
-        Math.round(r.z * 100) / 100,
-        Math.round(r.vx * 100) / 100,
-        Math.round(r.vz * 100) / 100,
-        Math.round(r.rotation * 1000) / 1000
-      ]),
-      k: [
-        Math.round(kokpar.x * 100) / 100,
-        Math.round(kokpar.z * 100) / 100,
-        Math.round(kokpar.y * 100) / 100,
-        Math.round(kokpar.vx * 100) / 100,
-        Math.round(kokpar.vz * 100) / 100,
-        Math.round(kokpar.vy * 100) / 100,
-        kokpar.holder ? riders.indexOf(kokpar.holder) : -1
-      ],
-      m: {
-        b: match.blue,
-        r: match.red,
-        t: Math.round(match.time * 10) / 10,
-        p: match.phase,
-        d: match.duelMode ? 1 : 0
-      }
-    };
+  function tickCountdown() {
+    const countdownInt = Math.ceil(clamp(match.countdown, 0, ROUND_COUNTDOWN_SECONDS));
+    if (match.waiting || countdownInt === match.lastCountdownInt || countdownInt < 1) return;
+    feedback.countdown(countdownInt);
+    match.lastCountdownInt = countdownInt;
   }
 
-  function applyNetworkState(state) {
-    if (!state) return;
+  /* Online: see netMatch.js */
 
-    if (state.r) {
-      state.r.forEach((rd, i) => {
-        const rider = riders[i];
-        if (!rider) return;
-        const isLocal = rider === player;
-        const dist = Math.hypot(rd[0] - rider.x, rd[1] - rider.z);
-        // For the local player only correct when divergence is significant (>2 m)
-        // to avoid fighting the local prediction on small discrepancies.
-        if (isLocal && dist < 2) return;
-        const alpha = dist > 4 ? 1 : (isLocal ? 0.12 : 0.35);
-        rider.x += (rd[0] - rider.x) * alpha;
-        rider.z += (rd[1] - rider.z) * alpha;
-        rider.vx = rd[2];
-        rider.vz = rd[3];
-        if (!isLocal) rider.rotation = rd[4];
-      });
+  function askHostToThrow(rider, power) {
+    if (kokpar.holder !== rider || rider.throwCooldown > 0) return false;
+    net.countAction("throws", [power, rider.x, rider.z, rider.rotation].map((value) => Math.round(value * 1000) / 1000));
+    rider.throwCooldown = 0.8;
+    rider.throwPose = Math.max(rider.throwPose ?? 0, 1.25);
+    feedback.throw();
+    showMessage("Бросок!", "", 0.7);
+    return true;
+  }
+
+  // The guest never decides anything: no pickups, fights or goals of its own
+  function updateGuestMatch(dt, time) {
+    if (!net.isSynced() || match.hostAway) return;
+    net.smooth(dt);
+
+    if (match.over || match.phase === "goal") {
+      coastRiders(dt);
+    } else if (match.phase === "countdown") {
+      updateStartLaneMovement(dt, time);
+      if (!match.waiting) match.countdown = Math.max(0.01, match.countdown - dt);
+      tickCountdown();
+    } else {
+      match.time = Math.max(0, match.time - dt);
+      updateThrowCharge(dt);
+      updateRiderMovement(dt, time);
     }
 
-    if (state.k) {
-      const [kx, kz, ky, kvx, kvz, kvy, holderIdx] = state.k;
-      const kdist = Math.hypot(kx - kokpar.x, kz - kokpar.z);
-      const ka = kdist > 3 ? 1 : 0.4;
-      kokpar.x += (kx - kokpar.x) * ka;
-      kokpar.z += (kz - kokpar.z) * ka;
-      kokpar.y += (ky - kokpar.y) * ka;
-      kokpar.vx = kvx;
-      kokpar.vz = kvz;
-      kokpar.vy = kvy;
-      const nextHolder = holderIdx >= 0 && holderIdx < riders.length ? riders[holderIdx] : null;
-      if (nextHolder !== kokpar.holder) {
-        kokpar.holder = nextHolder;
-        if (nextHolder === player) {
-          player.pickupPose = Math.max(player.pickupPose ?? 0, 0.85);
-          feedback.pickup(player.team, false, true);
-        }
-      }
+    if (kokpar.contest.active) kokpar.contest.time += dt;
+    if (kokpar.holder) {
+      carrySerke(kokpar.holder, dt);
+      if (kokpar.contest.active && kokpar.contest.mode === "mounted") pullSerkeDuringMountedContest(kokpar.holder);
+    } else if (kokpar.flightTeam) {
+      stepFlight(kokpar, dt);
+      kokpar.y = Math.max(kokpar.y, LOOSE_SERKE_HEIGHT);
     }
+  }
 
-    if (state.m) {
-      const prevBlue = match.blue;
-      const prevRed = match.red;
-      match.blue = state.m.b;
-      match.red = state.m.r;
-      match.time = state.m.t;
-      match.duelMode = Boolean(state.m.d);
-      if (state.m.p !== match.phase) {
-        match.phase = state.m.p;
-        if (state.m.p === "goal") {
-          match.goalTeam = match.red > prevRed ? TEAM.red : TEAM.blue;
-          match.goalScorer = null;
+  const net = createNetMatch({
+    riders,
+    kokpar,
+    match,
+    player,
+    isGuest: isOnlineGuest,
+    people: roster.map((entry) => ({ id: entry.id, rider: riders[entry.index] })),
+    hooks: {
+      remoteTap: tugTap,
+      remoteBodyCheck: (rider) => contactSystem.startBodyCheck(rider),
+      remoteThrow(rider, power, pose) {
+        const { x, z, rotation } = rider;
+        if (pose) Object.assign(rider, pose);
+        attemptThrow(rider, true, power);
+        Object.assign(rider, { x, z, rotation });
+      },
+      playerLost: (rider) => showMessage(`${rider.name}: нет связи`, "Пока за него играет компьютер.", 2.5),
+      playerBack: (rider) => showMessage(`${rider.name} снова в игре`, "", 1.6),
+      hostAway(away) {
+        if (away) resetThrowCharge();
+      },
+      restarted() {
+        emitMatchEvent("match_restarted");
+        restart();
+      },
+      newRound(isOut) {
+        const goalTeam = match.goalTeam;
+        resetPositions();
+        if (isOut) {
+          feedback.outOfBounds();
+          beginCountdown("Аут", "Серке в центре. Остальные ждут рядом, но не заходят в круг.", "Аут. Подбор через");
+        } else if (goalTeam) {
+          beginCountdown(goalTeam === TEAM.blue ? "Гол! Синие забили" : "Гол! Красные забили", "Новый розыгрыш после свистка.");
+        } else {
+          beginCountdown();
         }
-        if (state.m.p === "goal" && (prevBlue !== match.blue || prevRed !== match.red)) {
+      },
+      roundStarted: startRound,
+      goal(team, scorer) {
+        feedback.goal(team);
+        match.phase = "goal";
+        match.goalTeam = team;
+        match.goalScorer = scorer;
+        if (scorer?.human) match.playerGoals += 1;
+        resetThrowCharge();
+        clearContest();
+        announceGoal(team);
+      },
+      contestStarted() {
+        feedback.contest();
+        if (isContestParticipant(player)) showMessage(kokpar.contest.mode === "mounted" ? "Серке тянут!" : "Борьба за серке", "Жми действие в ритм.", 1.1);
+      },
+      contestEnded: clearContest,
+      serkeChanged(before, fight) {
+        const { holder } = kokpar;
+        const fighters = fight ? [fight.holder, fight.challenger, ...(fight.fighters ?? [])] : [];
+        const ended = fight && !kokpar.contest.active;
+        if (ended && fighters.includes(player) && player.human && holder) {
+          if (holder === player) match.playerContestsWon += 1;
+          else if (fighters.includes(holder)) match.playerContestsLost += 1;
+        }
+        if (holder && holder !== before.holder) {
+          const stolen = Boolean(before.holder);
+          riders.forEach((rider) => { rider.reach = 0; });
+          feedback.pickup(holder.team, stolen || Boolean(fight), holder === player);
+          if (holder === player && player.human) {
+            if (stolen) match.playerSteals += 1;
+            // The button that won the serke must not throw it away at once
+            player.throwCooldown = Math.max(player.throwCooldown ?? 0, 0.6);
+          }
           showMessage(
-            match.blue > match.red ? "Гол! Синие ведут" : match.red > match.blue ? "Гол! Красные ведут" : "Гол!",
-            "Новый розыгрыш.", 2.4
+            holder.human ? (stolen ? "Ты вырвал серке!" : "Кокпар у тебя") : `${holder.name} ${stolen ? "вырвал" : "поднял"} серке`,
+            "",
+            1.4
           );
+        } else if (ended && holder && holder === before.holder && fighters.includes(player)) {
+          showMessage(holder === player ? "Ты удержал серке" : `${holder.name} удержал серке`, "", 1.2);
+        } else if (!holder && before.holder && kokpar.flightTeam && before.holder !== player) {
+          feedback.throw();
+        } else if (!holder && before.holder && !kokpar.flightTeam) {
+          feedback.impact(true);
+          showMessage("Серке выбит!", "Он снова на земле.", 1.4);
+        } else if (!holder && before.flightTeam && !kokpar.flightTeam && before.scorer?.human) {
+          showMessage("Мимо", "Серке упал на поле. Можно бороться за подбор.", 1.2);
         }
-      }
+      },
+      finished: finishMatch
     }
-  }
-
-  function setRemoteRiderInput(input) {
-    if (!input) return;
-    // The guest charges the throw locally; the charge dropping to zero means the button was released
-    const nextCharge = clamp(input.throwCharge ?? 0, 0, 1);
-    if (nextCharge === 0 && remoteRiderInput.throwCharge > 0 && remoteRider && kokpar.holder === remoteRider) {
-      attemptThrow(remoteRider, true, remoteRiderInput.throwCharge);
-    }
-    remoteRiderInput.throwCharge = nextCharge;
-    remoteRiderInput.x = input.x ?? 0;
-    remoteRiderInput.z = input.z ?? 0;
-    remoteRiderInput.action = Boolean(input.action);
-    remoteRiderInput.sprint = Boolean(input.sprint);
-  }
+  });
+  if (isOnline) match.waiting = isOnlineGuest || roster.length > 1;
 
   function getLocalPlayerInput() {
     let ax = touchInput.x ?? 0;
@@ -2744,8 +2772,9 @@ export function createKokparGame(container, onHudChange, options = {}) {
       dx = (-fz * ax - fx * az);
       dz = (fx * ax - fz * az);
       const dlen = Math.hypot(dx, dz) || 1;
-      dx /= dlen;
-      dz /= dlen;
+      const strength = clamp(len, 0, 1);
+      dx *= strength / dlen;
+      dz *= strength / dlen;
     }
 
     return {
@@ -2778,11 +2807,13 @@ export function createKokparGame(container, onHudChange, options = {}) {
     setCameraMode,
     setVibration: feedback.setVibration,
     setTouchInput,
-    getNetworkState: buildNetworkState,
-    applyNetworkState,
-    setRemoteRiderInput,
+    getNetworkState: () => (assetsLoaded ? net.packState() : null),
+    applyNetworkState: (state) => { if (assetsLoaded) net.applyState(state); },
+    receiveNetworkInput: net.receiveInput,
+    getNetworkInput: () => (assetsLoaded ? net.packInput(document.hidden ? { x: 0, z: 0, action: false, throwCharge: 0 } : getLocalPlayerInput()) : null),
     getLocalPlayerInput,
     setPaused(paused) {
+      if (isOnline) return; // the others keep playing
       isPaused = paused;
       syncAudioPause();
       if (!paused) lastFrameTime = performance.now();

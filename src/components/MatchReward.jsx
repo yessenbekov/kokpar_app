@@ -3,7 +3,7 @@ import { makeLangT } from "../app/i18n.js";
 import { ShareResult } from "./ShareResult.jsx";
 
 /** The end of a match: who won, what the player did, what they earned, and one more go. */
-export function MatchReward({ reward, onRestart, onLobby, riderName = "", lang }) {
+export function MatchReward({ reward, onRestart, onLobby, riderName = "", lang, hostStartsNext = false }) {
   const [showShare, setShowShare] = useState(false);
   const t = makeLangT(lang);
   if (!reward) return null;
@@ -57,7 +57,9 @@ export function MatchReward({ reward, onRestart, onLobby, riderName = "", lang }
               </li>
             </ul>
 
-            <button className="qm-play" type="button" onClick={onRestart}>{t("Ещё раз", "Тағы бір рет", "Play again", "Дагы бир жолу")}</button>
+            {hostStartsNext
+              ? <p className="res-wait">{t("Новый матч запускает создатель комнаты", "Жаңа матчты бөлме иесі бастайды", "The room owner starts the next match", "Жаңы матчты бөлмө ээси баштайт")}</p>
+              : <button className="qm-play" type="button" onClick={onRestart}>{t("Ещё раз", "Тағы бір рет", "Play again", "Дагы бир жолу")}</button>}
             <div className="pm-pair">
               <button className="btn-line" type="button" onClick={onLobby}>{t("В меню", "Мәзірге", "To menu", "Менюга")}</button>
               <button className="btn-line" type="button" onClick={() => setShowShare(true)}>{t("Поделиться", "Бөлісу", "Share", "Бөлүшүү")}</button>

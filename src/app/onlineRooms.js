@@ -183,7 +183,14 @@ export const onlineRoomStore = {
       throw new Error("Комната заполнена");
     }
 
-    await upsertPlayer(roomRow.id, user, profile, selectedHorse, settings.teamSide);
+    // The smaller team gets the newcomer: two friends should end up on opposite sides
+    const others = activePlayers.filter((p) => p.userId !== user.id);
+    const blues = others.filter((p) => p.team === "blue").length;
+    const reds = others.length - blues;
+    const teamSide = isSpectator ? "spectator"
+      : blues === reds && blues < roomRow.team_size ? settings.teamSide
+        : blues <= reds ? "blue" : "red";
+    await upsertPlayer(roomRow.id, user, profile, selectedHorse, teamSide);
     return { ...(await fetchRoom(roomRow.id)), currentUserId: user.id };
   },
 

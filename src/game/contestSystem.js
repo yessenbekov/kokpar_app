@@ -246,7 +246,7 @@ export function createContestSystem({
     riders.forEach((other) => { other.reach = 0; });
     rider.stealProtection = stolen ? STEAL_PROTECTION : wonCenterDuel ? DUEL_PICKUP_PROTECTION : PICKUP_PROTECTION;
     // The button that won the serke must not throw it away at once
-    if (rider.human) rider.throwCooldown = Math.max(rider.throwCooldown ?? 0, PLAYER_THROW_DELAY);
+    if (isPlayerControlled(rider)) rider.throwCooldown = Math.max(rider.throwCooldown ?? 0, PLAYER_THROW_DELAY);
     if (mounted || stolen) {
       rider.pullPose = Math.max(rider.pullPose ?? 0, 1.14);
       rider.pickupPose = Math.max(rider.pickupPose ?? 0, 0.22);
