@@ -63,8 +63,8 @@ export function MatchOptions({ settings, horse, t, onChange, onChangeHorse, onBa
           value={settings.goalType}
           onChange={(value) => onChange("goalType", value)}
           options={[
-            { id: "circle", name: t("Круг", "Шеңбер", "Circle", "Тегерек"), hint: t("на земле, проще", "жерде, оңайырақ", "on the ground, easier", "жерде, оңоюраак") },
-            { id: "kazan", name: t("Казан", "Қазан", "Kazan", "Казан"), hint: t("высокий, сложнее", "биік, қиынырақ", "raised, harder", "бийик, кыйыныраак") }
+            { id: "kazan", name: t("Казан", "Қазан", "Kazan", "Казан"), hint: t("высокий, сложнее", "биік, қиынырақ", "raised, harder", "бийик, кыйыныраак") },
+            { id: "circle", name: t("Круг", "Шеңбер", "Circle", "Тегерек"), hint: t("на земле, проще", "жерде, оңайырақ", "on the ground, easier", "жерде, оңоюраак") }
           ]}
         />
         <Choice

@@ -4,7 +4,7 @@ import { ownedHorseById, selectedHorseFromProfile } from "./playerProfile.js";
 
 export const DEFAULT_SETTINGS = {
   modeId: DEFAULT_MODE_ID,
-  goalType: "circle",
+  goalType: "kazan",
   teamSize: 3,
   matchMinutes: 2,
   horseType: DEFAULT_HORSE_TYPE_ID,
@@ -24,7 +24,7 @@ export function settingsFromProfile(profile = {}) {
 
   return {
     modeId: mode.id,
-    goalType: mode.goalLocked ? mode.defaultGoalType : preferences.goalType === "kazan" ? "kazan" : mode.defaultGoalType,
+    goalType: mode.goalLocked ? mode.defaultGoalType : ["circle", "kazan"].includes(preferences.goalType) ? preferences.goalType : mode.defaultGoalType,
     teamSize: [1, 3, 4, 5].includes(Number(preferences.teamSize)) ? Number(preferences.teamSize) : DEFAULT_SETTINGS.teamSize,
     matchMinutes: [2, 3, 5].includes(Number(preferences.matchMinutes))
       ? Number(preferences.matchMinutes)

@@ -11,6 +11,10 @@ const DEFAULT_OWNED_HORSES = [
   })
 ];
 
+// Profiles saved before the kazan became the default all hold "circle", chosen or not.
+// Without this mark the saved goal is ignored once and the default is used.
+export const GOAL_PREFERENCE_REV = 2;
+
 export const DEFAULT_PLAYER_PROFILE = {
   riderName: "Шабандоз",
   level: 1,
@@ -26,7 +30,8 @@ export const DEFAULT_PLAYER_PROFILE = {
   onboardingDone: false,
   matchPreferences: {
     modeId: DEFAULT_MODE_ID,
-    goalType: "circle",
+    goalType: "kazan",
+    goalRev: GOAL_PREFERENCE_REV,
     teamSize: 3,
     matchMinutes: 2,
     teamSide: "blue",
@@ -130,11 +135,13 @@ function sanitizeOwnedHorses(value, legacyOwnedHorseTypes) {
 
 function sanitizeMatchPreferences(value = {}) {
   const mode = gameModeById(value.modeId);
+  const savedGoal = value.goalRev === GOAL_PREFERENCE_REV && ["circle", "kazan"].includes(value.goalType) ? value.goalType : null;
   function clampVol(v, def) { const n = Number(v); return Number.isFinite(n) ? Math.round(Math.min(100, Math.max(0, n))) : def; }
 
   return {
     modeId: mode.id,
-    goalType: mode.goalLocked ? mode.defaultGoalType : value.goalType === "kazan" ? "kazan" : mode.defaultGoalType,
+    goalType: mode.goalLocked ? mode.defaultGoalType : savedGoal ?? mode.defaultGoalType,
+    goalRev: GOAL_PREFERENCE_REV,
     teamSize: [1, 3, 4, 5].includes(Number(value.teamSize)) ? Number(value.teamSize) : 3,
     matchMinutes: [2, 3, 5].includes(Number(value.matchMinutes)) ? Number(value.matchMinutes) : 2,
     teamSide: value.teamSide === "red" ? "red" : "blue",

@@ -5,7 +5,7 @@ const RULES_KEY = "kokpar_rules_seen";
 
 export const FIRST_MATCH = {
   modeId: "kokpar",
-  goalType: "circle",
+  goalType: "kazan",
   teamSize: 3,
   matchMinutes: 2,
   teamSide: "blue",

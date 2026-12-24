@@ -6,7 +6,7 @@ export const GAME_MODES = [
     name: "Кокпар",
     role: "Классика",
     description: "Текущий матч с выбором круга или казана.",
-    defaultGoalType: "circle",
+    defaultGoalType: "kazan",
     goalLocked: false,
     startLabel: "Начать матч"
   },
@@ -15,7 +15,7 @@ export const GAME_MODES = [
     name: "Тренировка",
     role: "Практика",
     description: "Свободный заезд для контроля, подбора серке и бросков.",
-    defaultGoalType: "circle",
+    defaultGoalType: "kazan",
     goalLocked: false,
     startLabel: "Начать тренировку"
   },

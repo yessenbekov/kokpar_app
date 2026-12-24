@@ -12,7 +12,7 @@ import { createListing, cancelListing, purchaseListing } from "./app/marketplace
 import { onlineMatchStore } from "./app/onlineMatches.js";
 import { createOnlineMatchSync } from "./app/onlineMatchSync.js";
 import { matchHistoryStore } from "./app/matchHistoryStore.js";
-import { newOwnedHorse, sanitizePlayerProfile } from "./app/playerProfile.js";
+import { GOAL_PREFERENCE_REV, newOwnedHorse, sanitizePlayerProfile } from "./app/playerProfile.js";
 import { playerProfileStore } from "./app/profileStore.js";
 import { supabaseProfileStore } from "./app/supabaseProfileStore.js";
 import { useSupabaseProfile } from "./app/useSupabaseProfile.js";
@@ -338,6 +338,7 @@ export default function App() {
         matchPreferences: {
           modeId: nextSettings.modeId,
           goalType: nextSettings.goalType,
+          goalRev: GOAL_PREFERENCE_REV,
           teamSize: nextSettings.teamSize,
           matchMinutes: nextSettings.matchMinutes,
           teamSide: nextSettings.teamSide,
