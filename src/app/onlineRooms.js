@@ -123,6 +123,16 @@ async function closeAbandonedRooms() {
   if (error) console.warn("abandoned rooms were not closed", error.message);
 }
 
+const ABANDONED_AFTER_MS = 5 * 60 * 1000;
+
+/** Rooms this player opened and did not close. `before` spares those renewed since then. */
+async function closeOwnRooms(userId, before = null) {
+  let query = supabase.from("online_rooms").delete().eq("host_user_id", userId).eq("status", "lobby");
+  if (before) query = query.lt("updated_at", before);
+  const { error } = await query;
+  if (error) console.warn("own rooms were not closed", error.message);
+}
+
 export const onlineRoomStore = {
   normalizeCode,
 
@@ -162,6 +172,7 @@ export const onlineRoomStore = {
     if (!isSupabaseConfigured || !supabase) throw new Error("Supabase не настроен");
 
     const user = await currentUser();
+    await closeOwnRooms(user.id); // one player, one room
     let roomRow = null;
     let lastError = null;
 
@@ -338,12 +349,17 @@ export const onlineRoomStore = {
   async listOpenRooms() {
     if (!isSupabaseConfigured || !supabase) throw new Error("Supabase не настроен");
 
-    await closeAbandonedRooms();
+    const user = await currentUser();
+    await Promise.all([
+      closeAbandonedRooms(),
+      closeOwnRooms(user.id, new Date(Date.now() - ABANDONED_AFTER_MS).toISOString())
+    ]);
     const cutoff = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
     const { data, error } = await supabase
       .from("online_rooms")
       .select("*")
       .eq("status", "lobby")
+      .neq("host_user_id", user.id) // whoever looks at the list is not in a room of their own
       .gte("created_at", cutoff)
       .order("created_at", { ascending: false })
       .limit(20);
