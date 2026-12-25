@@ -7262,19 +7262,18 @@ kbd.hint-key--space {
 }
 
 /* ── Portrait CSS rotation (game rotates 90° when phone is held portrait) ── */
-@media (orientation: portrait) and (max-width: 1024px) {
-  .game--rotated {
-    position: fixed;
-    /* Use JS-set vars (window.innerHeight/innerWidth) for exact iOS Safari viewport */
-    top: calc((var(--game-vh, 100vh) - var(--game-vw, 100vw)) / 2);
-    left: calc((var(--game-vw, 100vw) - var(--game-vh, 100vh)) / 2);
-    width: var(--game-vh, 100vh);
-    height: var(--game-vw, 100vw);
-    min-height: unset;
-    transform: rotate(90deg);
-    transform-origin: center center;
-    overflow: hidden;
-  }
+/* No media query: the class alone decides, so the picture and the joystick can never disagree */
+.game--rotated {
+  position: fixed;
+  /* The page size measured in App.jsx */
+  top: calc((var(--game-vh, 100vh) - var(--game-vw, 100vw)) / 2);
+  left: calc((var(--game-vw, 100vw) - var(--game-vh, 100vh)) / 2);
+  width: var(--game-vh, 100vh);
+  height: var(--game-vw, 100vw);
+  min-height: 0;
+  transform: rotate(90deg);
+  transform-origin: center center;
+  overflow: hidden;
 }
 
 .rotate-hint {
