@@ -188,6 +188,16 @@ button.set-row { cursor: pointer; }
 .game--lefty .touch-controls { justify-content: end; }
 .game--lefty .touch-action-wrap { right: auto; left: max(18px, env(safe-area-inset-left)); flex-direction: row-reverse; }
 
+/* A match turned on an upright phone: its left edge is the top of the screen, its bottom is the left side */
+.game--rotated .touch-controls {
+  bottom: calc(14px + env(safe-area-inset-left));
+  padding-inline: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom));
+}
+.game--rotated .touch-action-wrap { right: max(12px, env(safe-area-inset-bottom)); bottom: calc(14px + env(safe-area-inset-left)); }
+.game--rotated.game--lefty .touch-action-wrap { right: auto; left: max(12px, env(safe-area-inset-top)); }
+.game--rotated .radar { top: max(12px, env(safe-area-inset-right)); left: max(16px, env(safe-area-inset-top)); }
+.game--rotated .hud { padding: max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) 16px max(16px, env(safe-area-inset-top)) !important; }
+
 /* ── Pause ── */
 .nh-overlay.pm-overlay { display: flex; align-items: center; justify-content: center; padding: 12px; background: rgba(8, 5, 3, .8); }
 .pm { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 400px; max-height: 100%; padding: 22px; background: #17100a; color: #fff; }

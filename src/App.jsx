@@ -177,17 +177,26 @@ export default function App() {
     }
   }, [needsOnboarding]);
 
+  // The size comes from the page itself, not from window.innerWidth/innerHeight: iPhones may report
+  // the previous size there and send no second "resize", which left the buttons outside the screen
+  // until the phone was turned.
   useEffect(() => {
-    function handleResize() {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      document.documentElement.style.setProperty("--game-vw", `${vw}px`);
-      document.documentElement.style.setProperty("--game-vh", `${vh}px`);
-      setIsPortrait(vw < vh && vw < 1024);
+    const page = document.getElementById("root");
+    function measure() {
+      const { width, height } = page.getBoundingClientRect();
+      if (!width || !height) return;
+      document.documentElement.style.setProperty("--game-vw", `${width}px`);
+      document.documentElement.style.setProperty("--game-vh", `${height}px`);
+      setIsPortrait(width < height && width < 1024);
     }
-    handleResize();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(page);
+    window.addEventListener("pageshow", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("pageshow", measure);
+    };
   }, []);
 
   useEffect(() => {
@@ -751,6 +760,10 @@ export default function App() {
     const el = document.documentElement;
     if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
     else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+
+    // An iPhone can leave the page shifted after its keyboard closes
+    document.activeElement?.blur?.();
+    window.scrollTo(0, 0);
 
     setHud(makeInitialHud(matchSettings));
     setReady(false);
